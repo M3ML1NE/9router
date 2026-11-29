@@ -400,62 +400,68 @@ export function parseQuotaData(provider, data) {
           const hasClaudeWeekly = Boolean(data.quotas.claude_gpt_weekly);
           const hasClaudeSession = Boolean(data.quotas.claude_gpt_session);
 
-          // 1. Gemini Family (Flash / Pro):
+          // 1. Gemini Models (5h & Weekly):
           if (hasGeminiSession) {
             summaryModels.filter(([k]) => k === "gemini_session").forEach(([modelKey, quota]) => {
               normalizedQuotas.push({
-                name: quota.displayName || modelKey,
+                name: quota.displayName || "Gemini Models (5h)",
+                description: quota.description || "",
                 modelKey,
                 used: quota.used || 0,
                 total: quota.total || 0,
                 resetAt: quota.resetAt || null,
                 remainingPercentage: quota.remainingPercentage,
+                percentageOnly: true,
               });
             });
           } else if (geminiModels.length > 0) {
             const rep = geminiModels.reduce((min, cur) =>
               (cur[1].remainingPercentage ?? 100) < (min[1].remainingPercentage ?? 100) ? cur : min
             )[1];
-            // Only show synthesized Gemini row if its resetAt differs from weekly (i.e. it represents a separate 5h window)
             const weeklyResetAt = data.quotas.gemini_weekly?.resetAt;
             const isDuplicateOfWeekly = hasGeminiWeekly && rep.resetAt === weeklyResetAt && (rep.remainingPercentage ?? 0) === 0;
 
             if (!isDuplicateOfWeekly) {
               normalizedQuotas.push({
-                name: "Gemini (Flash / Pro)",
+                name: "Gemini Models (5h)",
                 modelKey: "gemini",
                 used: rep.used || 0,
                 total: rep.total || 0,
                 resetAt: rep.resetAt || null,
                 remainingPercentage: rep.remainingPercentage,
+                percentageOnly: true,
               });
             }
           }
 
-          // Show Gemini weekly row if present
+          // Show Gemini weekly row right under Gemini 5h
           if (hasGeminiWeekly) {
             summaryModels.filter(([k]) => k === "gemini_weekly").forEach(([modelKey, quota]) => {
               normalizedQuotas.push({
-                name: quota.displayName || modelKey,
+                name: quota.displayName || "Gemini Models (Weekly)",
+                description: quota.description || "",
                 modelKey,
                 used: quota.used || 0,
                 total: quota.total || 0,
                 resetAt: quota.resetAt || null,
                 remainingPercentage: quota.remainingPercentage,
+                percentageOnly: true,
               });
             });
           }
 
-          // 1b. Gemini 4 Argon Family (separate quota bucket on Pro plans):
+          // 1b. Gemini 4 Argon Family (only if upstream ever splits it into its own pool):
           if (hasArgonSession) {
             summaryModels.filter(([k]) => k === "gemini_argon_session").forEach(([modelKey, quota]) => {
               normalizedQuotas.push({
-                name: quota.displayName || modelKey,
+                name: quota.displayName || "Gemini 4 Argon (5h)",
+                description: quota.description || "",
                 modelKey,
                 used: quota.used || 0,
                 total: quota.total || 0,
                 resetAt: quota.resetAt || null,
                 remainingPercentage: quota.remainingPercentage,
+                percentageOnly: true,
               });
             });
           } else if (!hasArgonWeekly && argonModels.length > 0) {
@@ -476,6 +482,7 @@ export function parseQuotaData(provider, data) {
                 total: rep.total || 0,
                 resetAt: rep.resetAt || null,
                 remainingPercentage: rep.remainingPercentage,
+                percentageOnly: true,
               });
             }
           }
@@ -483,26 +490,30 @@ export function parseQuotaData(provider, data) {
           if (hasArgonWeekly) {
             summaryModels.filter(([k]) => k === "gemini_argon_weekly").forEach(([modelKey, quota]) => {
               normalizedQuotas.push({
-                name: quota.displayName || modelKey,
+                name: quota.displayName || "Gemini 4 Argon (Weekly)",
+                description: quota.description || "",
                 modelKey,
                 used: quota.used || 0,
                 total: quota.total || 0,
                 resetAt: quota.resetAt || null,
                 remainingPercentage: quota.remainingPercentage,
+                percentageOnly: true,
               });
             });
           }
 
-          // 2. Claude & GPT Family:
+          // 2. Claude and GPT models (5h & Weekly):
           if (hasClaudeSession) {
             summaryModels.filter(([k]) => k === "claude_gpt_session").forEach(([modelKey, quota]) => {
               normalizedQuotas.push({
-                name: quota.displayName || modelKey,
+                name: quota.displayName || "Claude and GPT models (5h)",
+                description: quota.description || "",
                 modelKey,
                 used: quota.used || 0,
                 total: quota.total || 0,
                 resetAt: quota.resetAt || null,
                 remainingPercentage: quota.remainingPercentage,
+                percentageOnly: true,
               });
             });
           } else if (claudeModels.length > 0) {
@@ -514,19 +525,40 @@ export function parseQuotaData(provider, data) {
 
             if (!isDuplicateOfWeekly) {
               normalizedQuotas.push({
-                name: "Claude (Sonnet / Opus)",
+                name: "Claude and GPT models (5h)",
                 modelKey: "claude",
                 used: rep.used || 0,
                 total: rep.total || 0,
                 resetAt: rep.resetAt || null,
                 remainingPercentage: rep.remainingPercentage,
+                percentageOnly: true,
               });
             }
           }
 
-          // Show Claude & GPT weekly row if present
           if (hasClaudeWeekly) {
             summaryModels.filter(([k]) => k === "claude_gpt_weekly").forEach(([modelKey, quota]) => {
+              normalizedQuotas.push({
+                name: quota.displayName || "Claude and GPT models (Weekly)",
+                description: quota.description || "",
+                modelKey,
+                used: quota.used || 0,
+                total: quota.total || 0,
+                resetAt: quota.resetAt || null,
+                remainingPercentage: quota.remainingPercentage,
+                percentageOnly: true,
+              });
+            });
+          }
+
+          // 3. Standalone Image Generation Models — ONLY if they do NOT share the main Gemini Models pool
+          imageModels.forEach(([modelKey, quota]) => {
+            const geminiSession = data.quotas.gemini_session;
+            const geminiWeekly = data.quotas.gemini_weekly;
+            const sharesGeminiPool =
+              (geminiSession && quota.resetAt === geminiSession.resetAt && Math.abs((quota.remainingPercentage ?? 0) - (geminiSession.remainingPercentage ?? 0)) < 0.01) ||
+              (geminiWeekly && quota.resetAt === geminiWeekly.resetAt && Math.abs((quota.remainingPercentage ?? 0) - (geminiWeekly.remainingPercentage ?? 0)) < 0.01);
+            if (!sharesGeminiPool) {
               normalizedQuotas.push({
                 name: quota.displayName || modelKey,
                 modelKey,
@@ -534,20 +566,9 @@ export function parseQuotaData(provider, data) {
                 total: quota.total || 0,
                 resetAt: quota.resetAt || null,
                 remainingPercentage: quota.remainingPercentage,
+                percentageOnly: true,
               });
-            });
-          }
-
-          // 3. Standalone Image Generation Models (unique usage)
-          imageModels.forEach(([modelKey, quota]) => {
-            normalizedQuotas.push({
-              name: quota.displayName || modelKey,
-              modelKey,
-              used: quota.used || 0,
-              total: quota.total || 0,
-              resetAt: quota.resetAt || null,
-              remainingPercentage: quota.remainingPercentage,
-            });
+            }
           });
 
           // 4. Other models:
@@ -916,6 +937,22 @@ export function parseQuotaData(provider, data) {
       "weekly sonnet (7d)": 4,
     };
     normalizedQuotas.sort((a, b) => (CLAUDE_QUOTA_ORDER[a.name] ?? 99) - (CLAUDE_QUOTA_ORDER[b.name] ?? 99));
+    return normalizedQuotas;
+  }
+
+  if (provider?.toLowerCase() === "antigravity") {
+    const AG_QUOTA_ORDER = {
+      gemini_session: 0,
+      gemini: 0,
+      gemini_weekly: 1,
+      gemini_argon_session: 2,
+      gemini_argon: 2,
+      gemini_argon_weekly: 3,
+      claude_gpt_session: 4,
+      claude: 4,
+      claude_gpt_weekly: 5,
+    };
+    normalizedQuotas.sort((a, b) => (AG_QUOTA_ORDER[a.modelKey] ?? 99) - (AG_QUOTA_ORDER[b.modelKey] ?? 99));
     return normalizedQuotas;
   }
 

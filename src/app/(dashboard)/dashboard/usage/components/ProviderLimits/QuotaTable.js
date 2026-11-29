@@ -202,7 +202,10 @@ export default function QuotaTable({
               className={`flex items-center gap-2 border-b border-black/5 dark:border-white/5 hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors ${cellPad}`}
             >
               {/* Name */}
-              <div className="flex w-36 min-w-0 items-center gap-1.5">
+              <div
+                className="flex w-48 sm:w-56 min-w-0 items-center gap-1.5"
+                title={quota.description ? `${quota.name} — ${quota.description}` : quota.name}
+              >
                 <span className="text-[10px] shrink-0">{colors.emoji}</span>
                 <span className={`${nameText} font-medium text-text-primary truncate`}>
                   {quota.name}
@@ -223,27 +226,46 @@ export default function QuotaTable({
                 )}
 
                 <div className={`flex items-center justify-between gap-1 min-w-0 ${compact ? "text-[10px]" : "text-xs"}`}>
-                  <span
-                    className="text-text-muted truncate"
-                    title={
-                      isUnlimited
-                        ? `${quota.used.toLocaleString()} used · Unlimited`
-                        : isCreditBalance
-                        ? `Credit balance: ${quota.total.toFixed(2)} ${quota.currency || ""}`
-                        : `${quota.used.toLocaleString()} / ${quota.total > 0 ? quota.total.toLocaleString() : "∞"}`
-                    }
-                  >
-                    {isUnlimited
+                  {(() => {
+                    const exactRem = typeof quota.remainingPercentage === "number" ? quota.remainingPercentage : quota.remaining;
+                    const exactUsed = Math.max(0, 100 - exactRem);
+                    const fmtPct = (v) => {
+                      if (v <= 0) return "0%";
+                      if (v >= 100) return "100%";
+                      if (v > 99) return `${v.toFixed(1)}%`;
+                      if (v < 1) return `${v.toFixed(1)}%`;
+                      return `${Math.round(v)}%`;
+                    };
+                    const leftText = isUnlimited
                       ? `${quota.used.toLocaleString()} used · Unlimited`
                       : isCreditBalance
                       ? `Credit: ${quota.total.toFixed(2)} ${quota.currency || ""}`
+                      : quota.percentageOnly
+                      ? `${fmtPct(exactUsed)} used`
                       : `${quota.used.toLocaleString()} / ${quota.total > 0 ? quota.total.toLocaleString() : "∞"}${
                           quota.unit ? ` ${quota.unit}` : ""
-                        }`}
-                  </span>
-                  <span className={`font-medium ${isUnlimited ? "text-green-600 dark:text-green-400" : isCreditBalance ? "text-blue-600 dark:text-blue-400" : colors.text} shrink-0`}>
-                    {isUnlimited ? "Unlimited" : isCreditBalance ? "" : `${quota.remaining}%`}
-                  </span>
+                        }`;
+                    const rightText = isUnlimited
+                      ? "Unlimited"
+                      : isCreditBalance
+                      ? ""
+                      : quota.percentageOnly
+                      ? `${fmtPct(exactRem)} left`
+                      : `${quota.remaining}%`;
+                    return (
+                      <>
+                        <span
+                          className="text-text-muted truncate"
+                          title={quota.description || leftText}
+                        >
+                          {leftText}
+                        </span>
+                        <span className={`font-medium ${isUnlimited ? "text-green-600 dark:text-green-400" : isCreditBalance ? "text-blue-600 dark:text-blue-400" : colors.text} shrink-0`}>
+                          {rightText}
+                        </span>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 

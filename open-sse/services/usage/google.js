@@ -237,6 +237,7 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
           total,
           resetAt: parseResetTime(info.quotaInfo.resetTime),
           remainingPercentage,
+          percentageOnly: true,
           unlimited: false,
           displayName: info.displayName || modelKey,
         };
