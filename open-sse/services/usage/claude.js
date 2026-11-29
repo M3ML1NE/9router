@@ -26,7 +26,73 @@ const oauthCooldown = new Map();
 // Dedup + short TTL cache per access token. Many tabs / many accounts / auto-refresh
 // all funnel through here; without this each call hits Anthropic and triggers 429.
 const USAGE_CACHE_TTL_MS = 300000;
+const PROFILE_CACHE_TTL_MS = 30 * 60 * 1000;
 const usageCache = new Map(); // token -> { promise } | { result, expiresAt }
+const profileCache = new Map(); // tokenSlice -> { value, expiresAt }
+
+export function resolveClaudeSubscriptionPlan(profile) {
+  if (!profile || typeof profile !== "object") {
+    return { plan: null, planDetail: null, organization: null };
+  }
+  const org = profile.organization || {};
+  const acct = profile.account || {};
+  const orgType = String(org.organization_type || "").toLowerCase();
+  const rateTier = String(org.rate_limit_tier || "").toLowerCase();
+  const orgName = typeof org.name === "string" && org.name.trim() ? org.name.trim() : null;
+  const combined = `${orgType} ${rateTier}`;
+
+  if (combined.includes("20x")) {
+    return { plan: "Max 20x", planDetail: `Claude Max (20x)${orgName ? ` · ${orgName}` : ""}`, organization: orgName };
+  }
+  if (combined.includes("5x")) {
+    return { plan: "Max 5x", planDetail: `Claude Max (5x)${orgName ? ` · ${orgName}` : ""}`, organization: orgName };
+  }
+  if (acct.has_claude_max === true || orgType.includes("max") || rateTier.includes("max")) {
+    return { plan: "Max", planDetail: `Claude Max${orgName ? ` · ${orgName}` : ""}`, organization: orgName };
+  }
+  if (orgType.includes("enterprise")) {
+    return { plan: "Enterprise", planDetail: `Claude Enterprise${orgName ? ` · ${orgName}` : ""}`, organization: orgName };
+  }
+  if (orgType === "claude_team" || orgType === "team") {
+    return { plan: "Team", planDetail: `Claude Team${orgName ? ` · ${orgName}` : ""}`, organization: orgName };
+  }
+  if (acct.has_claude_pro === true || orgType.includes("pro") || rateTier.includes("pro")) {
+    return { plan: "Pro", planDetail: "Claude Pro", organization: orgName };
+  }
+  if (orgType.includes("api")) {
+    return { plan: "API", planDetail: `Anthropic API${orgName ? ` · ${orgName}` : ""}`, organization: orgName };
+  }
+  if (orgType === "free" || (!acct.has_claude_pro && !acct.has_claude_max && (org.uuid || acct.uuid))) {
+    return { plan: "Free", planDetail: "Claude Free", organization: orgName };
+  }
+  return { plan: null, planDetail: null, organization: orgName };
+}
+
+async function fetchClaudeProfileMeta(accessToken, proxyOptions = null) {
+  if (!accessToken || !CLAUDE_CONFIG.profileUrl) return null;
+  const cacheKey = accessToken.slice(-24);
+  const cached = profileCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+  try {
+    const res = await proxyAwareFetch(CLAUDE_CONFIG.profileUrl, {
+      method: "GET",
+      headers: {
+        "Authorization": `Bearer ${accessToken}`,
+        "anthropic-beta": "oauth-2025-04-20",
+        "anthropic-version": CLAUDE_CONFIG.apiVersion,
+        "User-Agent": CLAUDE_CONFIG.userAgent,
+      },
+    }, proxyOptions);
+    if (!res.ok) return null;
+    const json = await res.json();
+    profileCache.set(cacheKey, { value: json, expiresAt: Date.now() + PROFILE_CACHE_TTL_MS });
+    return json;
+  } catch {
+    return null;
+  }
+}
 
 export async function getClaudeUsage(accessToken, proxyOptions = null, options = {}) {
   const force = options?.force === true;
@@ -69,15 +135,18 @@ async function fetchClaudeUsageRaw(accessToken, proxyOptions = null) {
 
     // Primary: OAuth usage endpoint (Claude Code consumer OAuth tokens)
     // cedar_ember=1 adds the "limit reset" grant block (same flag Claude Code sends)
-    const oauthResponse = await proxyAwareFetch(`${CLAUDE_CONFIG.oauthUsageUrl}?cedar_ember=1`, {
-      method: "GET",
-      headers: {
-        "Authorization": `Bearer ${accessToken}`,
-        "anthropic-beta": "oauth-2025-04-20",
-        "anthropic-version": CLAUDE_CONFIG.apiVersion,
-        "User-Agent": CLAUDE_CONFIG.userAgent,
-      },
-    }, proxyOptions);
+    const [oauthResponse, profile] = await Promise.all([
+      proxyAwareFetch(`${CLAUDE_CONFIG.oauthUsageUrl}?cedar_ember=1`, {
+        method: "GET",
+        headers: {
+          "Authorization": `Bearer ${accessToken}`,
+          "anthropic-beta": "oauth-2025-04-20",
+          "anthropic-version": CLAUDE_CONFIG.apiVersion,
+          "User-Agent": CLAUDE_CONFIG.userAgent,
+        },
+      }, proxyOptions),
+      fetchClaudeProfileMeta(accessToken, proxyOptions),
+    ]);
 
     if (oauthResponse.ok) {
       const data = await oauthResponse.json();
@@ -95,6 +164,7 @@ async function fetchClaudeUsageRaw(accessToken, proxyOptions = null) {
           total: 100,
           remaining,
           remainingPercentage: remaining,
+          percentageOnly: true,
           resetAt: parseResetTime(window.resets_at),
           unlimited: false,
         };
@@ -132,8 +202,11 @@ async function fetchClaudeUsageRaw(accessToken, proxyOptions = null) {
         }
       }
 
+      const resolvedPlan = resolveClaudeSubscriptionPlan(profile);
       return {
-        plan: "Claude Code",
+        plan: resolvedPlan.plan || "Claude Code",
+        planDetail: resolvedPlan.planDetail || "Claude Code OAuth",
+        organization: resolvedPlan.organization || null,
         extraUsage: data.extra_usage ?? null,
         resetCredits: parseClaudeResetGrants(data.cedar_ember),
         quotas,

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { getStatusVariant as getConnectionStatusVariant } from "@/shared/utils/connectionStatus";
 import PropTypes from "prop-types";
 import { Badge, Toggle, Tooltip } from "@/shared/components";
+import PlanTierBadge from "@/shared/components/PlanTierBadge";
 import CooldownTimer from "./CooldownTimer";
 
 export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMoveUp, onMoveDown, onToggleActive, onUpdateProxy, onEdit, onDelete, oneByOneStatus = null, autoPing = null }) {
@@ -214,6 +215,15 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
             <Badge variant={getStatusVariant()} size="sm" dot>
               {connection.isActive === false ? "disabled" : (effectiveStatus || "Unknown")}
             </Badge>
+            <PlanTierBadge
+              plan={
+                connection.providerSpecificData?.subscriptionPlan ||
+                connection.providerSpecificData?.chatgptPlanType
+              }
+              detail={connection.providerSpecificData?.subscriptionPlanDetail}
+              workspaceName={connection.providerSpecificData?.workspaceName}
+              size="sm"
+            />
             <Badge variant="default" size="sm">
               {authLabel}
             </Badge>

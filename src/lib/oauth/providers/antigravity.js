@@ -1,4 +1,5 @@
 import { ANTIGRAVITY_CONFIG, getOAuthClientMetadata } from "../constants/oauth.js";
+import { resolveGoogleSubscriptionPlan } from "open-sse/services/usage/google.js";
 
 const antigravity = {
   config: ANTIGRAVITY_CONFIG,
@@ -59,15 +60,17 @@ const antigravity = {
     // Load Code Assist to get project ID and tier
     let projectId = "";
     let tierId = "legacy-tier";
+    let resolvedPlan = null;
     try {
       const loadRes = await fetch(ANTIGRAVITY_CONFIG.loadCodeAssistEndpoint, {
         method: "POST",
         headers: loadHeaders,
-        body: JSON.stringify({ metadata }),
+        body: JSON.stringify({ metadata, mode: 1 }),
       });
       if (loadRes.ok) {
         const data = await loadRes.json();
         projectId = data.cloudaicompanionProject?.id || data.cloudaicompanionProject || "";
+        resolvedPlan = resolveGoogleSubscriptionPlan(data);
         if (Array.isArray(data.allowedTiers)) {
           for (const tier of data.allowedTiers) {
             if (tier.isDefault && tier.id) {
@@ -104,7 +107,7 @@ const antigravity = {
       doOnboard().catch(() => {});
     }
 
-    return { userInfo, projectId };
+    return { userInfo, projectId, resolvedPlan };
   },
   mapTokens: (tokens, extra) => ({
     accessToken: tokens.access_token,
@@ -113,6 +116,14 @@ const antigravity = {
     scope: tokens.scope,
     email: extra?.userInfo?.email,
     projectId: extra?.projectId,
+    ...(extra?.resolvedPlan?.plan
+      ? {
+          providerSpecificData: {
+            subscriptionPlan: extra.resolvedPlan.plan,
+            subscriptionPlanDetail: extra.resolvedPlan.planDetail || null,
+          },
+        }
+      : {}),
   }),
 };
 

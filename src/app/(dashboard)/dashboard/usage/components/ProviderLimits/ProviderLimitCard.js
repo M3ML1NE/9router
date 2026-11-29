@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Card from "@/shared/components/Card";
 import ProviderIcon from "@/shared/components/ProviderIcon";
-import Badge from "@/shared/components/Badge";
+import PlanTierBadge from "@/shared/components/PlanTierBadge";
 import QuotaProgressBar from "./QuotaProgressBar";
 import { calculatePercentage } from "./utils";
 
@@ -78,14 +78,7 @@ export default function ProviderLimitCard({
             <h3 className="font-semibold text-text-primary">
               {name || provider}
             </h3>
-            {plan && (
-              <Badge
-                variant={planVariants[plan?.toLowerCase()] || "default"}
-                size="xs"
-              >
-                {plan}
-              </Badge>
-            )}
+            {plan && <PlanTierBadge plan={plan} size="sm" />}
           </div>
         </div>
 

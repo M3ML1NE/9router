@@ -197,6 +197,33 @@ export async function GET(request, { params }) {
       }
     }
 
+    // Persist resolved subscription plan metadata on the connection so both
+    // /dashboard/quota (initial render) and /dashboard/providers/[id] display
+    // Plus / Pro / Ultra / Business / Max / Free badges immediately.
+    const rawPlan = typeof usage?.plan === "string" ? usage.plan.trim() : "";
+    const ignoredPlans = new Set(["", "unknown", "antigravity", "claude code"]);
+    if (rawPlan && !ignoredPlans.has(rawPlan.toLowerCase())) {
+      const prevPsd = connection.providerSpecificData || {};
+      const nextDetail = usage?.planDetail || prevPsd.subscriptionPlanDetail || null;
+      const nextWorkspace = usage?.workspaceName || prevPsd.workspaceName || null;
+      if (
+        prevPsd.subscriptionPlan !== rawPlan ||
+        (nextDetail && prevPsd.subscriptionPlanDetail !== nextDetail) ||
+        (nextWorkspace && prevPsd.workspaceName !== nextWorkspace)
+      ) {
+        updateProviderConnection(connection.id, {
+          providerSpecificData: {
+            ...prevPsd,
+            subscriptionPlan: rawPlan,
+            ...(nextDetail ? { subscriptionPlanDetail: nextDetail } : {}),
+            ...(nextWorkspace ? { workspaceName: nextWorkspace } : {}),
+          },
+        }).catch((err) => {
+          console.warn(`[Usage] Failed to persist subscriptionPlan for ${connection.id}:`, err?.message || err);
+        });
+      }
+    }
+
     return Response.json(usage);
   } catch (error) {
     const provider = connection?.provider ?? "unknown";

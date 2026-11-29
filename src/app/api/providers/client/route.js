@@ -19,6 +19,8 @@ const SAFE_PSD_FIELDS = [
   "githubLogin", "githubName", "githubEmail", "githubUserId",
   "username", "firstName", "lastName", "authMethod", "authKind",
   "profileArn",
+  "subscriptionPlan", "subscriptionPlanDetail", "workspaceName",
+  "chatgptPlanType", "chatgptAccountId", "workspaceId",
 ];
 
 const DEFAULT_PAGE_SIZE = 20;

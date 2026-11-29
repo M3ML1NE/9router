@@ -14,6 +14,76 @@ const ANTIGRAVITY_CONFIG = {
   userAgent: ANTIGRAVITY_IDE_USER_AGENT,
 };
 
+const GEMINI_SUB_CACHE_TTL_MS = 30 * 60 * 1000;
+const geminiSubCache = new Map();
+
+/**
+ * Normalize Google Code Assist / Antigravity subscription tier into human plan badge
+ * (e.g. "Ultra", "Pro", "Standard", "Enterprise", "Free").
+ */
+export function resolveGoogleSubscriptionPlan(subscriptionInfo) {
+  if (!subscriptionInfo || typeof subscriptionInfo !== "object") {
+    return { plan: null, planDetail: null, tierId: null };
+  }
+
+  const paidTier = subscriptionInfo.paidTier;
+  const paidId = String(paidTier?.id || "").trim().toLowerCase();
+  const paidName = String(paidTier?.name || "").trim();
+
+  if (paidId && paidId !== "free-tier") {
+    if (paidId === "g1-ultra-tier" || paidId.includes("ultra") || /ultra/i.test(paidName)) {
+      return {
+        plan: "Ultra",
+        planDetail: paidName || "Google AI Ultra",
+        tierId: paidTier.id,
+      };
+    }
+    if (paidId === "g1-pro-tier" || paidId.includes("pro") || /\bpro\b/i.test(paidName)) {
+      return {
+        plan: "Pro",
+        planDetail: paidName || "Google AI Pro",
+        tierId: paidTier.id,
+      };
+    }
+    if (paidId.includes("plus") || /\bplus\b/i.test(paidName)) {
+      return {
+        plan: "Plus",
+        planDetail: paidName || "Google One Plus",
+        tierId: paidTier.id,
+      };
+    }
+    const shortPaid = paidName.replace(/^Google\s+(One\s+)?(AI\s+)?/i, "").trim() || paidName || paidTier.id;
+    return {
+      plan: shortPaid,
+      planDetail: paidName || shortPaid,
+      tierId: paidTier.id,
+    };
+  }
+
+  const currentTier = subscriptionInfo.currentTier;
+  const curId = String(currentTier?.id || "").trim().toLowerCase();
+  if (subscriptionInfo.gcpManaged === true || curId.includes("enterprise")) {
+    return {
+      plan: "Enterprise",
+      planDetail: currentTier?.description || "Google Cloud Enterprise",
+      tierId: currentTier?.id || "enterprise-tier",
+    };
+  }
+  if (curId === "standard-tier") {
+    return {
+      plan: "Standard",
+      planDetail: currentTier?.description || "Standard Tier (Cloud Project)",
+      tierId: "standard-tier",
+    };
+  }
+
+  return {
+    plan: "Free",
+    planDetail: "Google AI Free Tier",
+    tierId: curId || "free-tier",
+  };
+}
+
 /**
  * Gemini CLI Usage — fetch per-model quota via Cloud Code Assist API.
  * Uses retrieveUserQuota (same endpoint as `gemini /stats`) returning
@@ -28,12 +98,26 @@ export async function getGeminiUsage(accessToken, providerSpecificData, proxyOpt
     // Resolve project id: prefer connection-stored id, else loadCodeAssist lookup.
     // #1271: OAuth save stores projectId on the connection, not providerSpecificData.
     let projectId = normalizeCloudCodeProjectId(providerSpecificData?.projectId);
-    let plan = "Free";
+    let plan = providerSpecificData?.subscriptionPlan || "Free";
+    let planDetail = providerSpecificData?.subscriptionPlanDetail || null;
 
-    if (!projectId) {
-      const subInfo = await getGeminiSubscriptionInfo(accessToken, proxyOptions);
-      projectId = normalizeCloudCodeProjectId(subInfo?.cloudaicompanionProject);
-      plan = subInfo?.currentTier?.name || plan;
+    if (!projectId || !providerSpecificData?.subscriptionPlan) {
+      const cacheKey = accessToken.slice(-24);
+      const cachedSub = geminiSubCache.get(cacheKey);
+      const subInfo = (cachedSub && cachedSub.expiresAt > Date.now())
+        ? cachedSub.value
+        : await getGeminiSubscriptionInfo(accessToken, proxyOptions);
+      if (subInfo) {
+        geminiSubCache.set(cacheKey, { value: subInfo, expiresAt: Date.now() + GEMINI_SUB_CACHE_TTL_MS });
+      }
+      if (!projectId) {
+        projectId = normalizeCloudCodeProjectId(subInfo?.cloudaicompanionProject);
+      }
+      const resolvedPlan = resolveGoogleSubscriptionPlan(subInfo);
+      if (resolvedPlan.plan) {
+        plan = resolvedPlan.plan;
+        planDetail = resolvedPlan.planDetail;
+      }
     }
 
     if (!projectId) {
@@ -83,7 +167,7 @@ export async function getGeminiUsage(accessToken, providerSpecificData, proxyOpt
       }
     }
 
-    return { plan, quotas };
+    return { plan, planDetail, quotas };
   } catch (error) {
     return { message: `Gemini CLI error: ${error.message}` };
   }
@@ -307,8 +391,11 @@ export async function getAntigravityUsage(accessToken, providerSpecificData, pro
       // Silently ignore — weekly is best-effort
     }
 
+    const resolvedPlan = resolveGoogleSubscriptionPlan(subscriptionInfo);
     return {
-      plan: subscriptionInfo?.currentTier?.name || "Unknown",
+      plan: resolvedPlan.plan || providerSpecificData?.subscriptionPlan || "Unknown",
+      planDetail: resolvedPlan.planDetail || providerSpecificData?.subscriptionPlanDetail || null,
+      tierId: resolvedPlan.tierId || null,
       quotas,
       subscriptionInfo,
     };

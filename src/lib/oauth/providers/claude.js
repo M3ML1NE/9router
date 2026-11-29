@@ -1,4 +1,6 @@
 import { CLAUDE_CONFIG } from "../constants/oauth.js";
+import { resolveClaudeSubscriptionPlan } from "open-sse/services/usage/claude.js";
+import { ANTHROPIC_API_VERSION, CLAUDE_CLI_VERSION } from "open-sse/providers/shared.js";
 
 const claude = {
   config: CLAUDE_CONFIG,
@@ -49,11 +51,42 @@ const claude = {
 
     return await response.json();
   },
-  mapTokens: (tokens) => ({
+  postExchange: async (tokens) => {
+    try {
+      const res = await fetch("https://api.anthropic.com/api/oauth/profile", {
+        headers: {
+          Authorization: `Bearer ${tokens.access_token}`,
+          "anthropic-beta": "oauth-2025-04-20",
+          "anthropic-version": ANTHROPIC_API_VERSION,
+          "User-Agent": `claude-cli/${CLAUDE_CLI_VERSION} (external, cli)`,
+        },
+      });
+      if (!res.ok) return {};
+      const profile = await res.json();
+      return {
+        email: profile?.account?.email || undefined,
+        displayName: profile?.account?.display_name || undefined,
+        resolvedPlan: resolveClaudeSubscriptionPlan(profile),
+      };
+    } catch {
+      return {};
+    }
+  },
+  mapTokens: (tokens, extra) => ({
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
     expiresIn: tokens.expires_in,
     scope: tokens.scope,
+    ...(extra?.email ? { email: extra.email } : {}),
+    ...(extra?.displayName ? { displayName: extra.displayName } : {}),
+    ...(extra?.resolvedPlan?.plan
+      ? {
+          providerSpecificData: {
+            subscriptionPlan: extra.resolvedPlan.plan,
+            subscriptionPlanDetail: extra.resolvedPlan.planDetail || null,
+          },
+        }
+      : {}),
   }),
 };
 

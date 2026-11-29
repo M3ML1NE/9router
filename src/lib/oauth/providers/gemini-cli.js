@@ -1,4 +1,5 @@
 import { GEMINI_CONFIG, getOAuthClientMetadata } from "../constants/oauth.js";
+import { resolveGoogleSubscriptionPlan } from "open-sse/services/usage/google.js";
 
 const geminiCli = {
   config: GEMINI_CONFIG,
@@ -45,8 +46,9 @@ const geminiCli = {
     });
     const userInfo = userInfoRes.ok ? await userInfoRes.json() : {};
 
-    // Fetch project ID
+    // Fetch project ID and tier
     let projectId = "";
+    let resolvedPlan = null;
     try {
       const projectRes = await fetch(
         "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist",
@@ -65,12 +67,13 @@ const geminiCli = {
       if (projectRes.ok) {
         const data = await projectRes.json();
         projectId = data.cloudaicompanionProject?.id || data.cloudaicompanionProject || "";
+        resolvedPlan = resolveGoogleSubscriptionPlan(data);
       }
     } catch (e) {
       console.log("Failed to fetch project ID:", e);
     }
 
-    return { userInfo, projectId };
+    return { userInfo, projectId, resolvedPlan };
   },
   mapTokens: (tokens, extra) => ({
     accessToken: tokens.access_token,
@@ -79,6 +82,14 @@ const geminiCli = {
     scope: tokens.scope,
     email: extra?.userInfo?.email,
     projectId: extra?.projectId,
+    ...(extra?.resolvedPlan?.plan
+      ? {
+          providerSpecificData: {
+            subscriptionPlan: extra.resolvedPlan.plan,
+            subscriptionPlanDetail: extra.resolvedPlan.planDetail || null,
+          },
+        }
+      : {}),
   }),
 };
 

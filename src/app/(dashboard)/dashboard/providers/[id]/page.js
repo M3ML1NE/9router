@@ -6,6 +6,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { getProviderIconSrc, markProviderIconMissing } from "@/shared/utils/providerIcon";
 import { Card, Button, Badge, Input, Modal, CardSkeleton, OAuthModal, KiroOAuthWrapper, CursorAuthModal, ZedAuthModal, XiaomiMimoAuthModal, IFlowCookieModal, GitLabAuthModal, Toggle, Select, EditConnectionModal, NoAuthProxyCard, ConfirmModal } from "@/shared/components";
+import { resolveConnectionPlanInfo } from "@/shared/components/PlanTierBadge";
 import { OAUTH_PROVIDERS, APIKEY_PROVIDERS, FREE_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, getProviderAlias, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS } from "@/shared/constants/providers";
 import { getModelsByProviderId, getModelKind } from "@/shared/constants/models";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
@@ -1836,10 +1837,12 @@ export default function ProviderDetailPage() {
                 <option value="">Test Account: Auto (Pool)</option>
                 {connections.map((conn, idx) => {
                   const label = conn.name || conn.email || `Account #${idx + 1} (${conn.id.slice(0, 6)})`;
+                  const planInfo = resolveConnectionPlanInfo(conn);
+                  const planSuffix = planInfo ? ` · ${planInfo.label}` : "";
                   const statusSuffix = conn.isActive === false ? " [paused]" : "";
                   return (
                     <option key={conn.id} value={conn.id}>
-                      {`Test: ${label}${statusSuffix}`}
+                      {`Test: ${label}${planSuffix}${statusSuffix}`}
                     </option>
                   );
                 })}

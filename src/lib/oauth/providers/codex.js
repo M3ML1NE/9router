@@ -1,5 +1,6 @@
 import { CODEX_CONFIG } from "../constants/oauth.js";
 import { extractCodexAccountInfo, extractEmailFromAccessToken } from "../providerHelpers.js";
+import { normalizeCodexPlanLabel } from "open-sse/services/usage/codex.js";
 
 const codex = {
   config: CODEX_CONFIG,
@@ -57,9 +58,11 @@ const codex = {
     const email = info.email || extractEmailFromAccessToken(tokens.access_token);
     if (email) mapped.email = email;
     if (info.chatgptAccountId || info.chatgptPlanType) {
+      const normalizedPlan = normalizeCodexPlanLabel(info.chatgptPlanType);
       mapped.providerSpecificData = {
         chatgptAccountId: info.chatgptAccountId,
         chatgptPlanType: info.chatgptPlanType,
+        ...(normalizedPlan ? { subscriptionPlan: normalizedPlan } : {}),
       };
     }
     return mapped;

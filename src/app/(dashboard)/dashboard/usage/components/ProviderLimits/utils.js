@@ -608,6 +608,8 @@ export function parseQuotaData(provider, data) {
               used: quota.used || 0,
               total: quota.total || 0,
               remaining: quota.remaining,
+              remainingPercentage: quota.remainingPercentage ?? quota.remaining,
+              percentageOnly: quota.percentageOnly ?? (quota.total === 100),
               resetAt: quota.resetAt || null,
             });
           });
@@ -688,6 +690,7 @@ export function parseQuotaData(provider, data) {
               total: quota.total || 0,
               remaining: quota.remaining !== undefined ? quota.remaining : Math.max(0, (quota.total || 100) - (quota.used || 0)),
               remainingPercentage: quota.remainingPercentage !== undefined ? quota.remainingPercentage : calculatePercentage(quota.used, quota.total),
+              percentageOnly: quota.percentageOnly ?? (quota.total === 100 && quota.remainingPercentage !== undefined),
               resetAt: quota.resetAt || null,
             });
           });

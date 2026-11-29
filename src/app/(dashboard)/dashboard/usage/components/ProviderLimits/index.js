@@ -40,6 +40,7 @@ import {
   QUOTA_SORT_OPTIONS,
 } from "./utils";
 import Card from "@/shared/components/Card";
+import PlanTierBadge from "@/shared/components/PlanTierBadge";
 import { ConfirmModal, EditConnectionModal } from "@/shared/components";
 import AutoPingScheduleModal from "@/app/(dashboard)/dashboard/providers/[id]/AutoPingScheduleModal";
 import { getScheduleSlotLabels } from "@/shared/services/quotaPingSchedule";
@@ -1154,9 +1155,26 @@ export default function ProviderLimits() {
                       />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-text-primary truncate">
-                        {providerLabel(conn.provider)}
-                      </h3>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <h3 className="text-sm font-semibold text-text-primary truncate">
+                          {providerLabel(conn.provider)}
+                        </h3>
+                        <PlanTierBadge
+                          plan={
+                            quota?.plan ||
+                            conn.providerSpecificData?.subscriptionPlan ||
+                            conn.providerSpecificData?.chatgptPlanType
+                          }
+                          detail={
+                            quota?.raw?.planDetail ||
+                            conn.providerSpecificData?.subscriptionPlanDetail
+                          }
+                          workspaceName={
+                            quota?.raw?.workspaceName ||
+                            conn.providerSpecificData?.workspaceName
+                          }
+                        />
+                      </div>
                       {getConnectionLabel(conn) ? (
                         <p className="text-xs text-text-muted truncate">
                           {getConnectionLabel(conn)}

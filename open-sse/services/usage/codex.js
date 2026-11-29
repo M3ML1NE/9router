@@ -3,6 +3,7 @@
  */
 
 import { proxyAwareFetch } from "../../utils/proxyFetch.js";
+import { PROVIDERS } from "../../providers/index.js";
 import { U, parseResetTime, toFiniteNumber } from "./shared.js";
 
 // Codex (OpenAI) API config
@@ -10,7 +11,80 @@ const CODEX_CONFIG = {
   usageUrl: U("codex").url,
   resetCreditsUrl: U("codex").resetCreditsUrl,
   resetCreditsConsumeUrl: U("codex").resetCreditsConsumeUrl,
+  accountsCheckUrl: "https://chatgpt.com/backend-api/accounts/check/v4-2023-04-27",
+  userAgent: `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.167.1"}`,
 };
+
+const ACCOUNT_META_TTL_MS = 30 * 60 * 1000;
+const accountMetaCache = new Map();
+
+export function normalizeCodexPlanLabel(planType, planDisplayName = null) {
+  if (typeof planDisplayName === "string" && planDisplayName.trim()) {
+    return planDisplayName.trim();
+  }
+  const raw = String(planType || "").trim().toLowerCase();
+  if (!raw || raw === "unknown") return null;
+  const map = {
+    team: "Business",
+    business: "Business",
+    chatgptteamplan: "Business",
+    plus: "Plus",
+    chatgptplusplan: "Plus",
+    pro: "Pro",
+    chatgptpro: "Pro",
+    pro_lite: "Pro Lite",
+    prolite: "Pro Lite",
+    chatgptprolite: "Pro Lite",
+    pro_max: "Pro Max",
+    promax: "Pro Max",
+    chatgptpromax: "Pro Max",
+    go: "Go",
+    chatgptgoplan: "Go",
+    enterprise: "Enterprise",
+    edu: "Edu",
+    free: "Free",
+    chatgptfreeplan: "Free",
+  };
+  return map[raw] || raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+
+async function fetchCodexAccountMeta(accessToken, accountId, proxyOptions = null) {
+  if (!accessToken) return null;
+  const cacheKey = `${accessToken.slice(-24)}:${accountId || "default"}`;
+  const cached = accountMetaCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.value;
+  }
+
+  try {
+    const headers = {
+      "Authorization": `Bearer ${accessToken}`,
+      "Accept": "application/json",
+      "User-Agent": CODEX_CONFIG.userAgent,
+      "originator": "codex_cli_rs",
+    };
+    if (accountId) headers["ChatGPT-Account-ID"] = accountId;
+    const res = await proxyAwareFetch(CODEX_CONFIG.accountsCheckUrl, { method: "GET", headers }, proxyOptions);
+    if (!res.ok) return null;
+    const json = await res.json();
+    const accounts = json?.accounts || {};
+    const entry = (accountId && accounts[accountId]) || accounts.default || Object.values(accounts)[0] || null;
+    const acct = entry?.account || null;
+    if (!acct) return null;
+
+    const value = {
+      accountId: acct.account_id || accountId || null,
+      planType: acct.plan_type || null,
+      planDisplayName: acct.plan_display_name || null,
+      workspaceName: acct.structure === "workspace" && acct.name ? acct.name : null,
+      structure: acct.structure || null,
+    };
+    accountMetaCache.set(cacheKey, { value, expiresAt: Date.now() + ACCOUNT_META_TTL_MS });
+    return value;
+  } catch {
+    return null;
+  }
+}
 
 function toIsoDate(value) {
   if (!value) return null;
@@ -41,10 +115,13 @@ function getCodexRateLimitBody(snapshot) {
 
 function formatCodexWindow(window) {
   const used = Math.max(0, Math.min(100, toFiniteNumber(window?.used_percent ?? window?.percent_used, 0)));
+  const remaining = Math.max(0, 100 - used);
   return {
     used,
     total: 100,
-    remaining: Math.max(0, 100 - used),
+    remaining,
+    remainingPercentage: remaining,
+    percentageOnly: true,
     resetAt: parseResetTime(window?.reset_at ?? window?.resets_at ?? window?.resetAt ?? null),
     unlimited: false,
   };
@@ -104,14 +181,22 @@ function getCodexSparkRateLimit(data) {
   }) || null;
 }
 
-export async function getCodexUsage(accessToken, proxyOptions = null) {
+export async function getCodexUsage(accessToken, proxyOptions = null, providerSpecificData = null) {
   try {
+    const accountId = getCodexAccountId(providerSpecificData);
+    const headers = {
+      "Authorization": `Bearer ${accessToken}`,
+      "Accept": "application/json",
+      "User-Agent": CODEX_CONFIG.userAgent,
+      "originator": "codex_cli_rs",
+    };
+    if (accountId) {
+      headers["ChatGPT-Account-ID"] = accountId;
+    }
+
     const response = await proxyAwareFetch(CODEX_CONFIG.usageUrl, {
       method: "GET",
-      headers: {
-        "Authorization": `Bearer ${accessToken}`,
-        "Accept": "application/json",
-      },
+      headers,
     }, proxyOptions);
 
     if (!response.ok) {
@@ -119,6 +204,11 @@ export async function getCodexUsage(accessToken, proxyOptions = null) {
     }
 
     const data = await response.json();
+    const resolvedAccountId = data.account_id || accountId || null;
+    const accountMeta = await fetchCodexAccountMeta(accessToken, resolvedAccountId, proxyOptions);
+    const rawPlanType = data.plan_type || accountMeta?.planType || data.summary?.plan || providerSpecificData?.chatgptPlanType || "unknown";
+    const planLabel = normalizeCodexPlanLabel(rawPlanType, accountMeta?.planDisplayName) || "Unknown";
+
     const normalRateLimit = data.rate_limit || data.rate_limits || data.rate_limits_by_limit_id?.codex || {};
     const reviewRateLimit = getCodexReviewRateLimit(data);
     const sparkRateLimit = getCodexSparkRateLimit(data);
@@ -130,7 +220,13 @@ export async function getCodexUsage(accessToken, proxyOptions = null) {
     appendCodexQuotaWindows(quotas, "spark", sparkRateLimit);
 
     return {
-      plan: data.plan_type || data.summary?.plan || "unknown",
+      plan: planLabel,
+      planType: rawPlanType,
+      planDetail: accountMeta?.workspaceName
+        ? `ChatGPT ${planLabel} · ${accountMeta.workspaceName}`
+        : `ChatGPT ${planLabel}`,
+      workspaceName: accountMeta?.workspaceName || null,
+      accountId: resolvedAccountId,
       limitReached: getCodexRateLimitBody(normalRateLimit)?.limit_reached || false,
       reviewLimitReached: getCodexRateLimitBody(reviewRateLimit)?.limit_reached || false,
       sparkLimitReached: getCodexRateLimitBody(sparkRateLimit)?.limit_reached || false,
