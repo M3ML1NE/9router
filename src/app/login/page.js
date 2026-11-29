@@ -150,22 +150,30 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-bg p-4 relative overflow-hidden">
+    <div className="min-h-screen flex items-center justify-center bg-bg ambient-aurora p-4 relative overflow-hidden">
       {/* Faint grid background */}
       <div className="landing-grid absolute inset-0 pointer-events-none" aria-hidden="true" />
       <div className="relative z-10 w-full max-w-md">
-        <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold text-primary mb-2">9Router</h1>
-          <p className="text-text-muted">
+        <div className="text-center mb-8 flex flex-col items-center">
+          <div className="mb-4 flex items-center justify-center size-14 rounded-2xl bg-gradient-to-br from-indigo-500 via-violet-500 to-cyan-400 shadow-[0_8px_28px_-4px_rgba(99,102,241,0.6)] ring-1 ring-white/25">
+            <span className="material-symbols-outlined text-white text-[30px]">neurology</span>
+          </div>
+          <div className="flex items-center gap-2 mb-1.5">
+            <h1 className="text-3xl font-bold tracking-tight text-text-main">Omni9 Router</h1>
+            <span className="rounded-md bg-gradient-to-r from-indigo-500/15 to-cyan-500/15 border border-indigo-500/30 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+              Stealth
+            </span>
+          </div>
+          <p className="text-sm text-text-muted">
             {samlAvailable
               ? "Sign in with SAML 2.0 Single Sign-On"
               : oidcAvailable
-              ? "Sign in with your OIDC provider to access the dashboard"
-              : "Enter your password to access the dashboard"}
+              ? "Sign in with your OIDC provider to access the gateway"
+              : "Enter your password to access the Stealth AI Gateway"}
           </p>
         </div>
 
-        <Card>
+        <Card elev>
           {mustChange ? (
             <form onSubmit={handleSetNewPassword} className="flex flex-col gap-4">
               <p className="text-sm text-amber-600 dark:text-amber-400 text-center">

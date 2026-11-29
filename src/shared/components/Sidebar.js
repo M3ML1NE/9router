@@ -58,17 +58,6 @@ export default function Sidebar({ onClose }) {
     });
   }, []);
 
-  // Lazy check for new npm version in background after initial render
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      fetch("/api/version")
-        .then(res => res.json())
-        .then(data => { if (data.hasUpdate) setUpdateInfo(data); })
-        .catch(() => {});
-    }, 2500);
-    return () => clearTimeout(timer);
-  }, []);
-
   const isActive = (href) => {
     if (href === "/dashboard/endpoint") {
       return pathname === "/dashboard" || pathname.startsWith("/dashboard/endpoint");
@@ -110,78 +99,66 @@ export default function Sidebar({ onClose }) {
 
   return (
     <>
-      <aside className="flex w-72 flex-col border-r border-border-subtle bg-vibrancy backdrop-blur-xl transition-colors duration-300 min-h-full">
-        {/* Traffic lights */}
-        <div className="flex items-center gap-2 px-6 pt-5 pb-2">
-          <div className="w-3 h-3 rounded-full bg-[#FF5F56]" />
-          <div className="w-3 h-3 rounded-full bg-[#FFBD2E]" />
-          <div className="w-3 h-3 rounded-full bg-[#27C93F]" />
-        </div>
+      <aside className="flex w-72 flex-col border-r border-border bg-vibrancy backdrop-blur-2xl transition-colors duration-300 min-h-full relative">
+        {/* Subtle vertical edge highlight */}
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-gradient-to-b from-indigo-500/25 via-cyan-400/15 to-transparent" />
 
-        {/* Logo */}
-        <div className="px-6 py-4 flex flex-col gap-2">
-          <Link href="/dashboard" className="flex items-center gap-3">
-            <div className="flex items-center justify-center size-9 rounded-[10px] bg-gradient-to-br from-brand-500 to-brand-700 shadow-[var(--shadow-warm)]">
-              <span className="material-symbols-outlined text-white text-[20px]">hub</span>
+        {/* Logo & Edition Identity */}
+        <div className="px-5 pt-6 pb-4 flex flex-col gap-3">
+          <Link href="/dashboard" className="flex items-center gap-3.5 group">
+            <div className="relative flex items-center justify-center size-10 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-cyan-400 shadow-[0_6px_20px_-4px_rgba(99,102,241,0.55)] ring-1 ring-white/25 transition-transform duration-200 group-hover:scale-105">
+              <span className="material-symbols-outlined text-white text-[21px] drop-shadow-sm">neurology</span>
             </div>
-            <div className="flex flex-col">
-              <h1 className="text-lg font-semibold tracking-tight text-text-main">
-                {APP_CONFIG.name}
-              </h1>
-              <span className="text-xs text-text-muted">v{APP_CONFIG.version}</span>
-            </div>
-          </Link>
-          {updateInfo && (
-            <div className="flex flex-col gap-1.5 rounded p-1 -m-1">
-              <span className="text-xs font-semibold text-green-600 dark:text-amber-500">
-                ↑ New version available: v{updateInfo.latestVersion}
-              </span>
+            <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setShowUpdateModal(true)}
-                  className="px-2 py-1 rounded bg-green-600 hover:bg-green-700 dark:bg-amber-500 dark:hover:bg-amber-600 text-white text-[11px] font-semibold transition-colors cursor-pointer"
-                >
-                  Update now
-                </button>
-                <button
-                  onClick={() => copy(INSTALL_CMD)}
-                  title="Copy install command"
-                  className="flex-1 text-left hover:opacity-80 transition-opacity cursor-pointer min-w-0"
-                >
-                  <code className="block text-[10px] text-green-600/80 dark:text-amber-400/70 font-mono truncate">
-                    {copied ? "✓ copied!" : INSTALL_CMD}
-                  </code>
-                </button>
+                <h1 className="text-base font-bold tracking-tight bg-gradient-to-r from-text-main via-text-main to-primary bg-clip-text">
+                  Omni9 Router
+                </h1>
+              </div>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span className="inline-flex items-center rounded-md bg-gradient-to-r from-indigo-500/15 to-cyan-500/15 border border-indigo-500/25 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-primary">
+                  Stealth Edition
+                </span>
+                <span className="text-[11px] font-mono text-text-muted">v{APP_CONFIG.version}</span>
               </div>
             </div>
-          )}
+          </Link>
         </div>
 
         {/* Navigation */}
-        <nav className="flex-1 px-4 py-2 space-y-0.5 overflow-y-auto custom-scrollbar">
-          {navItems.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={onClose}
-              className={cn(
-                "flex items-center gap-3 px-3 py-1 rounded-lg transition-all group",
-                isActive(item.href)
-                  ? "bg-primary/10 text-primary"
-                  : "text-text-muted hover:bg-surface-2 hover:text-text-main"
-              )}
-            >
-              <span
+        <nav className="flex-1 px-3.5 py-2 space-y-1 overflow-y-auto custom-scrollbar">
+          <p className="px-3 text-[10px] font-bold text-text-muted/70 uppercase tracking-[0.12em] mb-1.5">
+            Gateway
+          </p>
+          {navItems.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onClose}
                 className={cn(
-                  "material-symbols-outlined text-[18px]",
-                  isActive(item.href) ? "fill-1" : "group-hover:text-primary transition-colors"
+                  "relative flex items-center gap-3 px-3 py-2 rounded-xl transition-all duration-150 group",
+                  active
+                    ? "bg-gradient-to-r from-primary/15 via-primary/8 to-transparent text-primary font-semibold shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)] border border-primary/20"
+                    : "text-text-muted hover:bg-surface-2/80 hover:text-text-main border border-transparent"
                 )}
               >
-                {item.icon}
-              </span>
-              <span className="text-[13px] font-medium">{item.label}</span>
-            </Link>
-          ))}
+                {active && (
+                  <span className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-1 rounded-r-full bg-gradient-to-b from-indigo-400 to-cyan-400 shadow-[0_0_8px_rgba(99,102,241,0.8)]" />
+                )}
+                <span
+                  className={cn(
+                    "material-symbols-outlined text-[19px] transition-transform duration-150",
+                    active ? "fill-1 text-primary" : "group-hover:text-primary group-hover:scale-105"
+                  )}
+                >
+                  {item.icon}
+                </span>
+                <span className="text-[13px]">{item.label}</span>
+              </Link>
+            );
+          })}
 
           {/* System section */}
           <div className="pt-3 mt-2 space-y-0.5">
@@ -315,6 +292,22 @@ export default function Sidebar({ onClose }) {
             </Link>
           </div>
         </nav>
+
+        {/* Live Gateway Status Footer */}
+        <div className="p-3.5 border-t border-border-subtle">
+          <div className="flex items-center justify-between rounded-xl border border-emerald-500/20 bg-gradient-to-r from-emerald-500/10 via-cyan-500/5 to-transparent px-3 py-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="relative flex size-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full size-2 bg-emerald-500" />
+              </span>
+              <span className="text-[11px] font-semibold text-text-main truncate">Anti-Ban Engine</span>
+            </div>
+            <span className="text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+              ACTIVE
+            </span>
+          </div>
+        </div>
 
       </aside>
 

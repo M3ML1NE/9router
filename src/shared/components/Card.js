@@ -25,9 +25,9 @@ export default function Card({
   return (
     <div
       className={cn(
-        "bg-surface border border-border-subtle",
-        elev ? "rounded-[14px] shadow-[var(--shadow-elev)]" : "rounded-[14px] shadow-[var(--shadow-soft)]",
-        hover && "hover:shadow-[var(--shadow-warm)] hover:border-brand-500/30 transition-all cursor-pointer",
+        "bg-surface backdrop-blur-xl border border-border-subtle transition-all duration-200",
+        elev ? "rounded-[16px] shadow-[var(--shadow-elev)]" : "rounded-[16px] shadow-[var(--shadow-soft)]",
+        hover && "hover:shadow-[var(--shadow-warm)] hover:border-primary/40 hover:-translate-y-0.5 cursor-pointer",
         paddings[padding],
         className
       )}
@@ -37,7 +37,7 @@ export default function Card({
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">
             {icon && (
-              <div className="p-2 rounded-[10px] bg-bg text-text-muted">
+              <div className="p-2 rounded-[12px] bg-gradient-to-br from-primary/15 to-cyan-500/10 border border-primary/20 text-primary">
                 <span className="material-symbols-outlined text-[20px]">{icon}</span>
               </div>
             )}

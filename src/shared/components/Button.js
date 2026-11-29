@@ -3,12 +3,17 @@
 import { cn } from "@/shared/utils/cn";
 
 const variants = {
-  primary: "bg-brand-500 hover:bg-brand-600 text-white shadow-sm disabled:bg-surface-3 disabled:text-text-muted",
-  secondary: "bg-surface-2 hover:bg-surface-3 text-text-main border border-border disabled:opacity-50",
-  outline: "border border-border text-text-main hover:bg-surface-2 hover:border-brand-500/40",
+  primary:
+    "bg-gradient-to-r from-indigo-500 via-violet-500 to-indigo-600 hover:from-indigo-400 hover:via-violet-500 hover:to-indigo-500 text-white shadow-[0_4px_16px_-4px_rgba(99,102,241,0.55)] border border-white/15 disabled:from-surface-3 disabled:to-surface-3 disabled:text-text-muted disabled:shadow-none",
+  secondary:
+    "bg-surface-2/90 hover:bg-surface-3 text-text-main border border-border hover:border-primary/30 disabled:opacity-50",
+  outline:
+    "border border-border bg-surface/50 text-text-main hover:bg-primary/10 hover:text-primary hover:border-primary/40",
   ghost: "text-text-muted hover:bg-surface-2 hover:text-text-main",
-  danger: "bg-red-500 hover:bg-red-600 text-white shadow-sm disabled:bg-surface-3 disabled:text-text-muted",
-  success: "bg-green-600 hover:bg-green-700 text-white shadow-sm disabled:bg-surface-3 disabled:text-text-muted",
+  danger:
+    "bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-400 hover:to-red-500 text-white shadow-sm disabled:bg-surface-3 disabled:text-text-muted",
+  success:
+    "bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white shadow-sm disabled:bg-surface-3 disabled:text-text-muted",
 };
 
 const sizes = {

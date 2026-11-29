@@ -2,8 +2,8 @@ import pkg from "../../../package.json" with { type: "json" };
 
 // App configuration
 export const APP_CONFIG = {
-  name: "9Router Proxy",
-  description: "AI Infrastructure Management",
+  name: "Omni9 Router",
+  description: "Stealth AI Gateway & Account Pool",
   version: pkg.version,
 };
 
