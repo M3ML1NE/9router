@@ -31,6 +31,7 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
     ? excludeConnectionIds
     : (excludeConnectionIds ? new Set([excludeConnectionIds]) : new Set());
   const preferredConnectionId = options?.preferredConnectionId || null;
+  const strictConnection = options?.strictConnection === true;
   const requestedModel = options?.requestedModel || model;
   // Acquire mutex to prevent race conditions
   const currentMutex = selectionMutex;
@@ -71,12 +72,42 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       };
     }
 
-    const connections = await getProviderConnections({ provider: providerId, isActive: true });
+    const connections = await getProviderConnections(
+      strictConnection && preferredConnectionId
+        ? { provider: providerId }
+        : { provider: providerId, isActive: true }
+    );
     log.debug("AUTH", `${provider} | total connections: ${connections.length}, excludeIds: ${excludeSet.size > 0 ? [...excludeSet].join(",") : "none"}, model: ${model || "any"}`);
 
     if (connections.length === 0) {
       log.warn("AUTH", `No credentials for ${provider}`);
       return null;
+    }
+
+    if (strictConnection && preferredConnectionId) {
+      const pinned = connections.find((c) => c.id === preferredConnectionId && !excludeSet.has(c.id));
+      if (!pinned) return null;
+      const resolvedProxy = await resolveConnectionProxyConfig(pinned);
+      return {
+        apiKey: pinned.apiKey,
+        accessToken: pinned.accessToken,
+        refreshToken: pinned.refreshToken,
+        projectId: pinned.projectId,
+        copilotToken: pinned.providerSpecificData?.copilotToken,
+        providerSpecificData: {
+          ...pinned.providerSpecificData,
+          connectionProxyEnabled: resolvedProxy.connectionProxyEnabled,
+          connectionProxyUrl: resolvedProxy.connectionProxyUrl,
+          connectionNoProxy: resolvedProxy.connectionNoProxy,
+          connectionProxyPoolId: resolvedProxy.proxyPoolId || null,
+          vercelRelayUrl: resolvedProxy.vercelRelayUrl || "",
+          strictProxy: resolvedProxy.strictProxy === true,
+        },
+        connectionId: pinned.id,
+        connectionName: pinned.name || pinned.email || pinned.id,
+        email: pinned.email,
+        expiresAt: pinned.expiresAt,
+      };
     }
 
     // Antigravity quota cache is lazy: only populated after that account returns 409/429.

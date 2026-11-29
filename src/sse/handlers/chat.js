@@ -28,6 +28,9 @@ import { getProjectIdForConnection } from "open-sse/services/projectId.js";
 import { stripModelContextMarker } from "open-sse/utils/modelMarkers.js";
 import { getKeyAccessContext, enforceKeyAccess, filterAdapterModels } from "../services/keyAccess.js";
 import { resolveSmartChoice } from "../services/systemoneRouter.js";
+import { getConsistentMachineId } from "@/shared/utils/machineId";
+
+const CLI_TOKEN_SALT = "9r-cli-auth";
 
 /**
  * Handle chat completion request
@@ -270,6 +273,17 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
   // Extract userAgent from request
   const userAgent = request?.headers?.get("user-agent") || "";
 
+  // Check if this is an internal dashboard model test pinned to a specific account
+  let pinnedTestConnectionId = null;
+  const reqTestConnId = request?.headers?.get("x-9r-test-connection-id");
+  const reqCliToken = request?.headers?.get("x-9r-cli-token");
+  if (reqTestConnId && reqCliToken) {
+    const expectedToken = await getConsistentMachineId(CLI_TOKEN_SALT);
+    if (reqCliToken === expectedToken) {
+      pinnedTestConnectionId = reqTestConnId;
+    }
+  }
+
   // Try with available accounts (fallback on errors)
   const excludeConnectionIds = new Set();
   let lastError = null;
@@ -277,7 +291,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
   let lastHeaders = null;
 
   while (true) {
-    const credentials = await getProviderCredentials(provider, excludeConnectionIds, model, { requestedModel: requestedModel || model });
+    const credentials = await getProviderCredentials(provider, excludeConnectionIds, model, {
+      requestedModel: requestedModel || model,
+      ...(pinnedTestConnectionId ? { preferredConnectionId: pinnedTestConnectionId, strictConnection: true } : {}),
+    });
 
     // All accounts unavailable
     if (!credentials || credentials.allRateLimited) {
@@ -377,7 +394,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       ? true
       : (await markAccountUnavailable(credentials.connectionId, result.status, result.error, provider, model, resetsAtMs)).shouldFallback;
 
-    if (shouldFallback) {
+    if (shouldFallback && !pinnedTestConnectionId) {
       log.warn("FALLBACK", `⇄ ACC:${credentials.connectionName} UNAVAILABLE (${result.status}) → NEXT ACCOUNT`);
       excludeConnectionIds.add(credentials.connectionId);
       lastError = result.error;

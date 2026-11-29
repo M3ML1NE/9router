@@ -22,6 +22,7 @@ import {
   scrubBodyGiveawayPatterns,
 } from "../utils/requestCloaking.js";
 import { signClaudeBodyCch } from "../utils/claudeCch.js";
+import { ANTIGRAVITY_IDE_VERSION } from "../providers/shared.js";
 
 const PROXY_LEAK_HEADERS = new Set([
   "x-forwarded-for",
@@ -122,28 +123,24 @@ export const CLI_FINGERPRINTS = {
     defaultProfile: "ide",
     profiles: {
       ide: {
-        label: "Antigravity IDE (macOS Desktop)",
-        description: "Emulates Antigravity IDE desktop client (antigravity/ide UA + X-Goog-Api-Client).",
-        userAgent: (plat) => `antigravity/ide/2.0.1 ${plat.goOs}/${plat.goArch}`,
-        extraHeaders: {
-          "X-Goog-Api-Client": "gl-node/22.21.1",
-        },
+        label: `Antigravity Hub Desktop (v${ANTIGRAVITY_IDE_VERSION})`,
+        description: `Emulates live Antigravity Hub desktop client (antigravity/hub/${ANTIGRAVITY_IDE_VERSION} darwin/arm64). Required for Gemini 4 & Claude models.`,
+        userAgent: (plat) => `antigravity/hub/${ANTIGRAVITY_IDE_VERSION} ${plat.goOs}/${plat.goArch}`,
+        extraHeaders: {},
         headerOrder: [
           "Host",
-          "Authorization",
           "Content-Type",
-          "Accept",
+          "Authorization",
           "User-Agent",
-          "X-Goog-Api-Client",
+          "Accept",
           "Accept-Encoding",
           "Connection",
         ],
         bodyFieldOrder: [
           "project",
           "model",
-          "requestId",
           "userAgent",
-          "requestType",
+          "requestId",
           "request",
         ],
       },

@@ -74,6 +74,7 @@ export default function ProviderDetailPage() {
   const [modelTestResults, setModelTestResults] = useState({});
   const [modelsTestError, setModelsTestError] = useState("");
   const [testingModelIds, setTestingModelIds] = useState(() => new Set());
+  const [testConnectionId, setTestConnectionId] = useState("");
   const [showAddCustomModel, setShowAddCustomModel] = useState(false);
   const [selectedConnectionIds, setSelectedConnectionIds] = useState([]);
   const [bulkProxyPoolId, setBulkProxyPoolId] = useState("__none__");
@@ -1177,18 +1178,23 @@ export default function ProviderDetailPage() {
   const handleTestModel = async (modelId) => {
     if (testingModelIds.has(modelId)) return;
     setTestingModelIds((prev) => new Set(prev).add(modelId));
+    const chosenConn = testConnectionId ? connections.find((c) => c.id === testConnectionId) : null;
+    const acctPrefix = chosenConn ? `[${chosenConn.name || chosenConn.email || chosenConn.id.slice(0, 8)}] ` : "";
     try {
       const res = await fetch("/api/models/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: `${providerStorageAlias}/${modelId}` }),
+        body: JSON.stringify({
+          model: `${providerStorageAlias}/${modelId}`,
+          ...(testConnectionId ? { connectionId: testConnectionId } : {}),
+        }),
       });
       const data = await res.json();
       setModelTestResults((prev) => ({ ...prev, [modelId]: data.ok ? "ok" : "error" }));
-      setModelsTestError(data.ok ? "" : (data.error || "Model not reachable"));
+      setModelsTestError(data.ok ? "" : `${acctPrefix}${data.error || "Model not reachable"}`);
     } catch {
       setModelTestResults((prev) => ({ ...prev, [modelId]: "error" }));
-      setModelsTestError("Network error");
+      setModelsTestError(`${acctPrefix}Network error`);
     } finally {
       setTestingModelIds((prev) => { const n = new Set(prev); n.delete(modelId); return n; });
     }
@@ -1812,10 +1818,33 @@ export default function ProviderDetailPage() {
       {/* Models */}
       <Card>
         <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-lg font-semibold">
               {"Available Models"}
             </h2>
+            {connections.length > 0 && (
+              <select
+                value={testConnectionId}
+                onChange={(e) => {
+                  setTestConnectionId(e.target.value);
+                  setModelTestResults({});
+                  setModelsTestError("");
+                }}
+                title="Select which account will be used when clicking the Test (flask) icon on a model"
+                className="rounded-md border border-border bg-background px-2.5 py-1 text-xs text-text-main focus:border-primary focus:outline-none max-w-[240px] truncate"
+              >
+                <option value="">Test Account: Auto (Pool)</option>
+                {connections.map((conn, idx) => {
+                  const label = conn.name || conn.email || `Account #${idx + 1} (${conn.id.slice(0, 6)})`;
+                  const statusSuffix = conn.isActive === false ? " [paused]" : "";
+                  return (
+                    <option key={conn.id} value={conn.id}>
+                      {`Test: ${label}${statusSuffix}`}
+                    </option>
+                  );
+                })}
+              </select>
+            )}
             {providerThinkingLevels && (
               <select
                 value={thinkingMode}
