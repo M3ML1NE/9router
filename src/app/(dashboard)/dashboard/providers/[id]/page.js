@@ -1181,12 +1181,16 @@ export default function ProviderDetailPage() {
     setTestingModelIds((prev) => new Set(prev).add(modelId));
     const chosenConn = testConnectionId ? connections.find((c) => c.id === testConnectionId) : null;
     const acctPrefix = chosenConn ? `[${chosenConn.name || chosenConn.email || chosenConn.id.slice(0, 8)}] ` : "";
+    const activeSuffix = resolveThinkingSuffix(modelId);
+    const targetModelStr = activeSuffix
+      ? `${providerStorageAlias}/${modelId}(${activeSuffix})`
+      : `${providerStorageAlias}/${modelId}`;
     try {
       const res = await fetch("/api/models/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: `${providerStorageAlias}/${modelId}`,
+          model: targetModelStr,
           ...(testConnectionId ? { connectionId: testConnectionId } : {}),
         }),
       });
@@ -1262,7 +1266,9 @@ export default function ProviderDetailPage() {
             isCustom
             isFree={false}
             caps={getCaps(`${providerId}/${model.id}`)}
+            thinkingLevels={getThinkingLevels(providerId, model.id)}
             thinkingSuffix={resolveThinkingSuffix(model.id)}
+            onSelectThinking={(lvl) => handleThinkingModeChange(thinkingMode === lvl ? "auto" : lvl)}
           />
         ))}
 
@@ -1289,7 +1295,9 @@ export default function ProviderDetailPage() {
               isUnavailable={!!model.isUnavailable}
               onDisable={() => handleDisableModel(model.id)}
               caps={getCaps(`${providerId}/${model.id}`)}
+              thinkingLevels={model.thinking_levels || getThinkingLevels(providerId, model.id)}
               thinkingSuffix={resolveThinkingSuffix(model.id)}
+              onSelectThinking={(lvl) => handleThinkingModeChange(thinkingMode === lvl ? "auto" : lvl)}
             />
           );
         })}

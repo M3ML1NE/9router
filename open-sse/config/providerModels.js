@@ -4,7 +4,17 @@ import { PROVIDER_MODELS } from "../providers/index.js";
 import { modelQuotaFamily, modelStrip, modelTargetFormat, modelSupportedFormats, modelParams, normalizeModelId } from "../providers/models/schema.js";
 import { CODEX_REVIEW_SUFFIX, isMuseSparkModel, opencodeFamilyFormats } from "../providers/models/helpers.js";
 import { FORMATS } from "../translator/formats.js";
+import { collapseTieredModels, resolveCollapsedTierUpstream } from "./tieredModels.js";
 export { PROVIDER_MODELS };
+
+// Seed static tier registry across all providers on startup so unified base IDs
+// (e.g. ws/gpt-5.5, ag/gemini-3.8-flash, gcli/grok-4.5) resolve immediately.
+for (const entry of REGISTRY) {
+  const key = entry.alias || entry.id;
+  if (Array.isArray(PROVIDER_MODELS[key]) && PROVIDER_MODELS[key].length > 0) {
+    collapseTieredModels(entry.id, PROVIDER_MODELS[key]);
+  }
+}
 
 // OpenCode providers sharing the endpoint-family fallback for unknown model ids
 const isOpenCodeAlias = (aliasOrId) => !aliasOrId || ["oc", "opencode", "ocg", "opencode-go", "ocz", "opencode-zen"].includes(aliasOrId);
@@ -44,7 +54,11 @@ export function isValidModel(aliasOrId, modelId, passthroughProviders = new Set(
   if (passthroughProviders.has(aliasOrId)) return true;
   const models = PROVIDER_MODELS[aliasOrId];
   if (!models) return false;
-  return !!findModel(models, modelId, aliasOrId);
+  if (findModel(models, modelId, aliasOrId)) return true;
+  const baseModelId = typeof modelId === "string"
+    ? modelId.replace(/\([^()]+\)\s*$/, "").trim()
+    : modelId;
+  return Boolean(resolveCollapsedTierUpstream(aliasOrId, baseModelId));
 }
 
 export function findModelName(aliasOrId, modelId) {
@@ -107,11 +121,13 @@ const TIER_FALLBACKS = { xhigh: ["xhigh", "high"], max: ["max", "xhigh", "high"]
 
 function findTierEntry(models, baseId, level, aliasOrId) {
   const tiers = TIER_FALLBACKS[level] || [level];
+  const fastBase = typeof baseId === "string" && baseId.endsWith("-fast") ? baseId.slice(0, -5) : null;
   for (const [i, tier] of tiers.entries()) {
-    const entry = findModel(models, `${baseId}-${tier}`, aliasOrId);
+    const candidateId = fastBase ? `${fastBase}-${tier}-fast` : `${baseId}-${tier}`;
+    const entry = findModel(models, candidateId, aliasOrId);
     if (!entry) continue;
-    const isPromoted = i < tiers.length - 1;
-    if (isPromoted && !String(entry.upstreamModelId || "").endsWith(`(${tier})`)) continue;
+    const isFallbackFromHigher = i > 0;
+    if (!isFallbackFromHigher) return { entry, tier };
     return { entry, tier };
   }
   return null;
@@ -128,13 +144,19 @@ export function getModelUpstreamId(aliasOrId, modelId, clientBody = null) {
   // Resolve requested thinking level from suffix or client request body
   let level = suffix ? suffix.slice(1, -1).trim().toLowerCase() : "";
   if (!level && clientBody && typeof clientBody === "object") {
-    const rawEffort = clientBody.reasoning_effort || clientBody.output_config?.effort || (typeof clientBody.reasoning === "object" ? clientBody.reasoning?.effort : null);
+    const rawEffort =
+      clientBody.reasoning_effort ||
+      clientBody.output_config?.effort ||
+      (typeof clientBody.reasoning === "object" ? clientBody.reasoning?.effort : null) ||
+      clientBody.thinkingConfig?.thinkingLevel ||
+      clientBody.generationConfig?.thinkingConfig?.thinkingLevel ||
+      clientBody.request?.generationConfig?.thinkingConfig?.thinkingLevel;
     if (typeof rawEffort === "string" && rawEffort) {
       level = rawEffort.toLowerCase().trim();
     } else if (clientBody.thinking && typeof clientBody.thinking === "object") {
       const b = Number(clientBody.thinking.budget_tokens);
       if (Number.isFinite(b) && b > 0) {
-        level = b > 16384 ? "high" : b <= 4096 ? "low" : "medium";
+        level = b >= 32768 ? "xhigh" : b > 16384 ? "high" : b <= 4096 ? "low" : "medium";
       }
     }
   }
@@ -150,6 +172,16 @@ export function getModelUpstreamId(aliasOrId, modelId, clientBody = null) {
     const resolvedBase = presetSuffix ? resolvedId.slice(0, presetMatch.index).trim() : resolvedId;
     return resolvedBase + (suffix || (presetSuffix && tier ? `(${tier})` : presetSuffix));
   }
+
+  // Dynamically collapsed or multi-tier registry family without an explicit base row
+  const dynamicUpstream = resolveCollapsedTierUpstream(aliasOrId, baseId, level);
+  if (dynamicUpstream) {
+    const presetMatch = dynamicUpstream.match(/\([^()]+\)\s*$/);
+    const presetSuffix = presetMatch?.[0] || "";
+    const resolvedBase = presetSuffix ? dynamicUpstream.slice(0, presetMatch.index).trim() : dynamicUpstream;
+    return resolvedBase + (suffix || presetSuffix);
+  }
+
   if (aliasOrId === "cx" && typeof baseId === "string" && baseId.endsWith(CODEX_REVIEW_SUFFIX)) {
     return baseId.slice(0, -CODEX_REVIEW_SUFFIX.length) + suffix;
   }
@@ -178,7 +210,7 @@ export const PROVIDER_ID_TO_ALIAS = Object.fromEntries(
 
 export function getModelsByProviderId(providerId) {
   const alias = PROVIDER_ID_TO_ALIAS[providerId] || providerId;
-  return PROVIDER_MODELS[alias] || [];
+  return collapseTieredModels(providerId, PROVIDER_MODELS[alias] || []);
 }
 
 // Get strip list for a model entry (explicit opt-in only)

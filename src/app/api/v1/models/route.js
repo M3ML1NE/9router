@@ -25,6 +25,7 @@ import { updateProviderCredentials } from "@/sse/services/tokenRefresh";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { capabilitiesFromServiceKind, getCapabilitiesForModel, aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
+import { collapseTieredModels } from "open-sse/config/tieredModels.js";
 
 // Qoder shares one live resolver across intl (qoder) and CN (qoder-cn); the
 // credentials carry the provider id so qoderModels picks the right region's
@@ -93,12 +94,14 @@ async function resolveAntigravityLiveModels(conn) {
     }, proxyOptions);
     if (!res.ok) return null;
     const data = await res.json();
-    const models = Object.entries(data?.models || {})
+    const rawModels = Object.entries(data?.models || {})
       .filter(([id, info]) => !info?.isInternal && !id.includes("-disabled") && !id.startsWith("tab_"))
       .map(([id, info]) => ({
         id,
         name: info?.displayName || id,
+        ...(id.includes("image") ? { kind: "image" } : {}),
       }));
+    const models = collapseTieredModels("antigravity", rawModels);
     if (models.length === 0) return null;
     const value = { models };
     antigravityLiveModelsCache.set(cacheKey, { ts: Date.now(), value });
@@ -501,9 +504,10 @@ export async function buildModelsList(kindFilter, options = {}) {
 
   if (connections.length === 0) {
     // DB unavailable -> return static models, filtered by per-model kind
-    for (const [alias, providerModels] of Object.entries(PROVIDER_MODELS)) {
+    for (const [alias, rawProviderModels] of Object.entries(PROVIDER_MODELS)) {
       const providerId = ALIAS_TO_PROVIDER_ID[alias] || alias;
       if (!providerMatchesKinds(providerId, kindFilter)) continue;
+      const providerModels = collapseTieredModels(providerId, rawProviderModels);
       for (const model of providerModels) {
         if (!kindFilter.includes(modelKind(model))) continue;
         if (isDisabled(alias, model.id) || isDisabled(providerId, model.id)) continue;
@@ -542,7 +546,7 @@ export async function buildModelsList(kindFilter, options = {}) {
         || getProviderAlias(providerId)
         || staticAlias
       ).trim();
-      const providerModels = PROVIDER_MODELS[staticAlias] || [];
+      const providerModels = collapseTieredModels(providerId, PROVIDER_MODELS[staticAlias] || []);
       const enabledModels = conn?.providerSpecificData?.enabledModels;
       const hasExplicitEnabledModels =
         Array.isArray(enabledModels) && enabledModels.length > 0;
@@ -578,14 +582,15 @@ export async function buildModelsList(kindFilter, options = {}) {
         try {
           const live = await liveResolver(conn);
           if (live?.models?.length) {
-            rawModelIds = live.models.map((m) => m.id);
+            const collapsedLive = collapseTieredModels(providerId, live.models);
+            rawModelIds = collapsedLive.map((m) => m.id);
             liveModelKindById = new Map(
-              live.models
+              collapsedLive
                 .filter((m) => m?.id)
                 .map((m) => [m.id, modelKind(m)])
             );
             liveCapabilitiesById = new Map(
-              live.models
+              collapsedLive
                 .filter((m) => m?.id && m.capabilities)
                 .map((m) => [m.id, m.capabilities])
             );

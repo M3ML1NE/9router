@@ -33,10 +33,11 @@ import {
 } from "@/shared/constants/keyAccess.js";
 import { errorResponse } from "open-sse/utils/error.js";
 import { HTTP_STATUS } from "open-sse/config/runtimeConfig.js";
+import { canonicalizeAccessModelId } from "open-sse/config/tieredModels.js";
 import * as log from "../utils/logger.js";
 
 const lower = (s) => String(s).toLowerCase();
-const canonicalModel = (provider, model) => lower(`${provider}/${model}`);
+const canonicalModel = (provider, model) => lower(`${provider}/${canonicalizeAccessModelId(provider, model)}`);
 
 /**
  * The client key, read from the same places and in the same order as the

@@ -1,8 +1,11 @@
 import PropTypes from "prop-types";
 import { CapacityBadges } from "@/shared/components";
 
-export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, isCustom, isFree, isUnavailable, onDeleteAlias, onTest, isTesting, onDisable, caps, thinkingSuffix }) {
+export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, isCustom, isFree, isUnavailable, onDeleteAlias, onTest, isTesting, onDisable, caps, thinkingLevels, thinkingSuffix, onSelectThinking }) {
   const displayModel = thinkingSuffix ? `${fullModel}(${thinkingSuffix})` : fullModel;
+  const visibleLevels = Array.isArray(thinkingLevels)
+    ? thinkingLevels.filter((l) => l && l !== "none")
+    : [];
   const borderColor = testStatus === "ok"
     ? "border-green-500/40"
     : testStatus === "error"
@@ -38,9 +41,34 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
               </span>
             )}
           </div>
-          <span className="flex min-w-0 items-center text-[9px] gap-1 pl-1">
+          <span className="flex min-w-0 flex-wrap items-center text-[9px] gap-1 pl-1">
             {model.name && <span className="break-all sm:truncate text-[9px] italic text-text-muted/70">{model.name}</span>}
             <CapacityBadges caps={caps} colorOverride="text-text-muted/70" size={12} />
+            {visibleLevels.length > 0 && (
+              <span className="inline-flex flex-wrap items-center gap-0.5 ml-0.5">
+                {visibleLevels.map((lvl) => {
+                  const active = thinkingSuffix === lvl;
+                  return (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (onSelectThinking) onSelectThinking(lvl);
+                      }}
+                      title={`Reasoning effort: ${lvl} (click to ${active ? "reset to auto" : `select ${lvl}`})`}
+                      className={`rounded px-1 py-px font-mono text-[9px] leading-tight transition-colors ${
+                        active
+                          ? "bg-primary/20 text-primary ring-1 ring-inset ring-primary/40 font-semibold"
+                          : "bg-black/[0.04] text-text-muted/80 hover:bg-primary/10 hover:text-primary dark:bg-white/[0.05]"
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  );
+                })}
+              </span>
+            )}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
@@ -119,5 +147,7 @@ ModelRow.propTypes = {
   isTesting: PropTypes.bool,
   onDisable: PropTypes.func,
   caps: PropTypes.object,
+  thinkingLevels: PropTypes.arrayOf(PropTypes.string),
   thinkingSuffix: PropTypes.string,
+  onSelectThinking: PropTypes.func,
 };

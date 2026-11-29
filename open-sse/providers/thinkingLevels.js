@@ -4,6 +4,7 @@ import { getCapabilitiesForModel } from "./capabilities.js";
 import { matchPattern } from "./pricing.js";
 import { resolveKiroEffortPath } from "../config/kiroConstants.js";
 import { getProviderModels } from "../config/providerModels.js";
+import { getCollapsedTierLevels } from "../config/tieredModels.js";
 
 // Shared level sets (deduped) — verified against provider docs + wire in thinkingUnified.applyFormat.
 const L = {
@@ -47,6 +48,11 @@ const PATTERN_THINKING = [
   { pattern: "*gemini-4-hydrogen*", levels: ["low", "medium", "high", "xhigh"] },
   // Gemini 4 (Argon, Carbon) rejects "minimal" with 400 — LOW is the floor; cannot disable thinking.
   { pattern: "*gemini-4*", levels: ["low", "medium", "high"] },
+  // Antigravity Gemini 3.8 / 3.7 / 3.6 Flash & 3.1 Pro tiered buckets (no minimal/none).
+  { provider: "antigravity", pattern: "*gemini-3.8-flash*", levels: ["low", "medium", "high"] },
+  { provider: "antigravity", pattern: "*gemini-3.7-flash*", levels: ["low", "medium", "high"] },
+  { provider: "antigravity", pattern: "*gemini-3.6-flash*", levels: ["low", "medium", "high"] },
+  { provider: "antigravity", pattern: "*gemini-3.1-pro*", levels: ["low", "high"] },
   // Antigravity Claude 5.5 supports low, medium, high, max (no xhigh, no none).
   { provider: "antigravity", pattern: "*claude*sonnet-5-5*", levels: AG_CLAUDE_5_5_LEVELS },
   { provider: "antigravity", pattern: "*claude*sonnet-5.5*", levels: AG_CLAUDE_5_5_LEVELS },
@@ -122,13 +128,15 @@ export function getThinkingLevels(provider, model) {
   const caps = getCapabilitiesForModel(normalizedProvider, model);
   if (!caps.reasoning) return null;
   const baseId = String(model || "").replace(/\([^()]+\)\s*$/, "");
+  const dynamicTierLevels = getCollapsedTierLevels(normalizedProvider, baseId);
+  const multiDynamicLevels = dynamicTierLevels && dynamicTierLevels.length >= 2 ? dynamicTierLevels : null;
   const modelLevels = normalizedProvider === "codex"
     ? getProviderModels("cx").find((entry) => entry.id === baseId)?.thinkingLevels
     : null;
   const hit = PATTERN_THINKING.find((entry) =>
     (!entry.provider || entry.provider === normalizedProvider) && matchPattern(entry.pattern, model)
   );
-  let levels = modelLevels || hit?.levels
+  let levels = modelLevels || multiDynamicLevels || hit?.levels || dynamicTierLevels
     || (isOpenAICompatibleNode(normalizedProvider) && OPENAI_MAX_EFFORT_MODEL.test(baseId) ? CODEX_GPT_5_6_LEVELS : null)
     || FORMAT_LEVELS[caps.thinkingFormat] || L.base;
   if (caps.thinkingCanDisable === false) levels = levels.filter((l) => l !== "none");

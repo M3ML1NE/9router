@@ -18,26 +18,23 @@ import { NOUS_MODELS_URL, normalizeNousModels } from "open-sse/services/nous.js"
 import { resolveCommandCodeModels } from "open-sse/services/commandcodeModels.js";
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
+import { collapseTieredModels } from "open-sse/config/tieredModels.js";
 import codexProvider from "open-sse/providers/registry/codex.js";
 
 /**
- * Fill in what the provider omitted, in the field names the pickers already read.
- *
- * Live catalogs are inconsistent: commandcode reports isVL / isReasoning /
- * contextLength, cursor and zed report almost nothing. Consumers that seed a
- * model's capabilities (CLI-tool cards) otherwise fall back to a text-only,
- * non-reasoning default for every live model. The local registry already knows
- * most of it, so only fill gaps and never overwrite what the provider said.
+ * Fill in what the provider omitted, in the field names the pickers already read,
+ * after collapsing redundant reasoning-tier variants into unified base models.
  */
 const withModelCapabilities = (provider, models) => {
   if (!Array.isArray(models)) return [];
+  const collapsed = collapseTieredModels(provider, models);
 
-  return models.map((model) => {
+  return collapsed.map((model) => {
     const id = model?.id || model?.slug || model?.model;
     if (!id) return model;
 
     const caps = getCapabilitiesForModel(provider, id);
-    const levels = getThinkingLevels(provider, id);
+    const levels = model.thinking_levels || getThinkingLevels(provider, id);
 
     return {
       ...model,
