@@ -3,16 +3,49 @@ import { CLAUDE_TOOL_SUFFIX, CC_DEFAULT_TOOLS } from "../config/appConstants.js"
 import "../providers/shared.js";
 import { getClaudeCliVersion } from "./claudeCliVersion.js";
 import { CLAUDE_BLOCK } from "../translator/schema/blocks.js";
+import { CCH_PLACEHOLDER, signClaudeBodyCch } from "./claudeCch.js";
 
 const CC_ENTRYPOINT = "sdk-cli";
+const CLAUDE_FINGERPRINT_SALT = "59cf53e54c78";
+
+function extractFirstUserMessageText(messages) {
+  if (!Array.isArray(messages)) return "";
+  for (const msg of messages) {
+    if (String(msg?.role).toLowerCase() !== "user") continue;
+    const content = msg?.content;
+    if (typeof content === "string") return content;
+    if (Array.isArray(content)) {
+      for (const block of content) {
+        if (block && typeof block === "object" && typeof block.text === "string") {
+          return block.text;
+        }
+      }
+    }
+    return "";
+  }
+  return "";
+}
+
+// Compute the deterministic 3-char Claude Code message fingerprint:
+// SHA256(SALT + msg[4] + msg[7] + msg[20] + version)[:3]
+export function computeClaudeMessageFingerprint(messages, version) {
+  const text = extractFirstUserMessageText(messages);
+  const chars = [4, 7, 20].map((i) => text[i] || "0").join("");
+  return createHash("sha256").update(`${CLAUDE_FINGERPRINT_SALT}${chars}${version}`).digest("hex").slice(0, 3);
+}
 
 // Generate the billing header expected from current Claude Code clients.
-// x-anthropic-billing-header: cc_version=<ver>.<build>; cc_entrypoint=sdk-cli; cch=<hash>;
+// x-anthropic-billing-header: cc_version=<ver>.<fingerprint>; cc_entrypoint=sdk-cli; cch=<xxhash64>;
 function generateBillingHeader(payload) {
-  const content = JSON.stringify(payload);
-  const cch = createHash("sha256").update(content).digest("hex").slice(0, 5);
-  const buildHash = randomBytes(2).toString("hex").slice(0, 3);
-  return `x-anthropic-billing-header: cc_version=${getClaudeCliVersion()}.${buildHash}; cc_entrypoint=${CC_ENTRYPOINT}; cch=${cch};`;
+  const version = getClaudeCliVersion();
+  const fp = computeClaudeMessageFingerprint(payload?.messages, version);
+  const placeholderHeader = `x-anthropic-billing-header: cc_version=${version}.${fp}; cc_entrypoint=${CC_ENTRYPOINT}; ${CCH_PLACEHOLDER}`;
+  // Pre-compute initial xxHash64 CCH; BaseExecutor / applyCliFingerprint also re-signs
+  // the final serialized JSON string after any field reordering or cloaking.
+  const previewBody = JSON.stringify({ ...payload, system: [{ type: "text", text: placeholderHeader }] });
+  const signedPreview = signClaudeBodyCch(previewBody);
+  const m = signedPreview.match(/x-anthropic-billing-header:[^"]+cch=[0-9a-f]{5};/);
+  return m ? m[0] : placeholderHeader;
 }
 
 // Derive a deterministic UUID-v4-shaped string from a seed (stable per account)

@@ -16,6 +16,7 @@ export async function GET(request) {
     const provider = searchParams.get("provider");
     const model = searchParams.get("model");
     const connectionId = searchParams.get("connectionId");
+    const apiKeyId = searchParams.get("apiKeyId");
     const status = searchParams.get("status");
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
@@ -42,28 +43,29 @@ export async function GET(request) {
     if (provider) filter.provider = provider;
     if (model) filter.model = model;
     if (connectionId) filter.connectionId = connectionId;
+    if (apiKeyId) filter.apiKeyId = apiKeyId;
     if (status) filter.status = status;
     if (startDate) filter.startDate = startDate;
     if (endDate) filter.endDate = endDate;
     
     const result = await getRequestDetails(filter);
 
-    // Redact conversation payloads: the stored details include full request
-    // bodies (user prompts, tool calls) and provider responses. Returning them
-    // wholesale lets any dashboard-authenticated user (or, if requireLogin is
-    // disabled, anyone) read every user's conversation history. Keep the
-    // metadata (model, tokens, latency, status) but drop message content.
-    const redactedDetails = (result.details || []).map((d) => {
-      const redacted = { ...d };
-      for (const key of ["request", "providerRequest", "providerResponse", "response"]) {
-        if (redacted[key] !== undefined) {
-          redacted[key] = { redacted: true };
-        }
-      }
-      return redacted;
-    });
+    // By default return full unredacted request/response payloads for dashboard inspection.
+    // Set REDACT_REQUEST_DETAILS=true in env to opt back into payload redaction.
+    const shouldRedact = process.env.REDACT_REQUEST_DETAILS === "true";
+    const details = shouldRedact
+      ? (result.details || []).map((d) => {
+          const redacted = { ...d };
+          for (const key of ["request", "providerRequest", "providerResponse", "response"]) {
+            if (redacted[key] !== undefined) {
+              redacted[key] = { redacted: true };
+            }
+          }
+          return redacted;
+        })
+      : (result.details || []);
 
-    return NextResponse.json({ ...result, details: redactedDetails });
+    return NextResponse.json({ ...result, details });
   } catch (error) {
     console.error("[API] Failed to get request details:", error);
     return NextResponse.json(

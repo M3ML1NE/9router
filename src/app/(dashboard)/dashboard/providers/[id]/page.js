@@ -24,6 +24,7 @@ import AddCustomModelModal from "./AddCustomModelModal";
 import BulkImportCodexModal from "./BulkImportCodexModal";
 import BulkImportGrokCliModal from "./BulkImportGrokCliModal";
 import CustomConfigCard from "./CustomConfigCard";
+import CliFingerprintCard from "./CliFingerprintCard";
 import AutoPingScheduleModal from "./AutoPingScheduleModal";
 import WebLoginButton, { WEB_LOGIN_PROVIDERS } from "../components/WebLoginButton.js";
 import MinimaxLeaseButton from "../components/MinimaxLeaseButton.js";
@@ -168,8 +169,14 @@ export default function ProviderDetailPage() {
   const supportsApiKeyAuth = !!APIKEY_PROVIDERS[providerId] || authModes.includes("apikey");
   const isFreeNoAuth = !!FREE_PROVIDERS[providerId]?.noAuth;
   const staticModels = getModelsByProviderId(providerId);
+  const liveModelIdSet = new Set(liveModels.map((m) => m.id));
   const models = LIVE_MODEL_CATALOG_PROVIDERS.has(providerId) && liveModels.length > 0
-    ? liveModels
+    ? [
+        ...liveModels,
+        ...staticModels
+          .filter((sm) => !liveModelIdSet.has(sm.id))
+          .map((sm) => ({ ...sm, isUnavailable: true })),
+      ]
     : applyQoderModelNames(staticModels, customModels, getProviderAlias(providerId));
   const providerAlias = getProviderAlias(providerId);
   
@@ -1272,6 +1279,7 @@ export default function ProviderDetailPage() {
               onTest={connections.length > 0 || isFreeNoAuth ? () => handleTestModel(model.id) : undefined}
               isTesting={testingModelIds.has(model.id)}
               isFree={model.isFree}
+              isUnavailable={!!model.isUnavailable}
               onDisable={() => handleDisableModel(model.id)}
               caps={getCaps(`${providerId}/${model.id}`)}
               thinkingSuffix={resolveThinkingSuffix(model.id)}
@@ -1349,19 +1357,19 @@ export default function ProviderDetailPage() {
           );
         })()}
 
-        {/* Disabled models — restorable */}
+        {/* Hidden from /v1/models — restorable */}
         {disabledDisplayModels.length > 0 && (
           <div className="w-full mt-2">
-            <p className="text-xs text-text-muted mb-2">Disabled models ({disabledDisplayModels.length}):</p>
+            <p className="text-xs text-text-muted mb-2">Hidden from /v1/models ({disabledDisplayModels.length}):</p>
             <div className="flex flex-wrap gap-2">
               {disabledDisplayModels.map((m) => (
                 <button
                   key={m.id}
                   onClick={() => handleEnableModel(m.id)}
                   className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-dashed border-black/10 dark:border-white/10 text-xs text-text-muted hover:text-primary hover:border-primary/40 hover:bg-primary/5 transition-colors"
-                  title="Restore model"
+                  title="Show in /v1/models"
                 >
-                  <span className="material-symbols-outlined text-[13px]">add</span>
+                  <span className="material-symbols-outlined text-[13px]">visibility</span>
                   {m.id}
                 </button>
               ))}
@@ -1795,6 +1803,9 @@ export default function ProviderDetailPage() {
         </Card>
       )}
 
+      {/* Per-provider CLI fingerprint & emulation settings */}
+      <CliFingerprintCard providerId={providerId} />
+
       {/* Per-provider user overrides (custom headers / connect timeout) */}
       <CustomConfigCard providerId={providerId} />
 
@@ -1819,21 +1830,30 @@ export default function ProviderDetailPage() {
             )}
           </div>
           {!isCompatible && (() => {
-            const allIds = [
+            const llmModels = [
               ...models,
               ...kiloFreeModels.filter((fm) => !models.some((m) => m.id === fm.id)),
-            ].filter((m) => { const k = getModelKind(m); return !k || k === "llm"; }).map((m) => m.id);
+            ].filter((m) => { const k = getModelKind(m); return !k || k === "llm"; });
+            const allIds = llmModels.map((m) => m.id);
             const activeIds = allIds.filter((id) => !disabledModelIds.includes(id));
+            const unavailableActiveIds = llmModels
+              .filter((m) => m.isUnavailable && !disabledModelIds.includes(m.id))
+              .map((m) => m.id);
             return (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {unavailableActiveIds.length > 0 && (
+                  <Button size="sm" variant="secondary" icon="visibility_off" onClick={() => handleDisableAll(unavailableActiveIds)}>
+                    Hide Unavailable ({unavailableActiveIds.length})
+                  </Button>
+                )}
                 {disabledModelIds.length > 0 && (
-                  <Button size="sm" variant="secondary" icon="restart_alt" onClick={handleEnableAll}>
-                    Active All
+                  <Button size="sm" variant="secondary" icon="visibility" onClick={handleEnableAll}>
+                    Show All
                   </Button>
                 )}
                 {activeIds.length > 0 && (
-                  <Button size="sm" variant="secondary" icon="block" onClick={() => handleDisableAll(activeIds)}>
-                    Disable All
+                  <Button size="sm" variant="secondary" icon="visibility_off" onClick={() => handleDisableAll(activeIds)}>
+                    Hide All
                   </Button>
                 )}
               </div>

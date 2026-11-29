@@ -4,6 +4,11 @@ import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { dbg } from "../utils/debugLog.js";
 import { ANTHROPIC_API_VERSION, OPENAI_COMPAT_BASE, ANTHROPIC_COMPAT_BASE } from "../providers/shared.js";
 import { resolveOpenAICompatibleApiType } from "../services/provider.js";
+import { applyCliFingerprint, isCliFingerprintEnabled } from "../config/cliFingerprints.js";
+import { createTlsDirectFetch } from "../services/tlsImpersonator.js";
+import { applyAccountPacing } from "../utils/requestPacing.js";
+import { stripInternalBodyFields } from "../utils/requestCloaking.js";
+import { signClaudeBodyCch } from "../utils/claudeCch.js";
 
 /**
  * BaseExecutor - Base class for provider executors
@@ -128,9 +133,38 @@ export class BaseExecutor {
     for (let urlIndex = 0; urlIndex < fallbackCount; urlIndex++) {
       const url = this.buildUrl(model, stream, urlIndex, credentials);
       const transformedBody = this.transformRequest(model, body, stream, credentials);
-      const headers = this.buildHeaders(credentials, stream, url, model, transformedBody);
+      let headers = this.buildHeaders(credentials, stream, url, model, transformedBody);
       // User per-provider override wins over registry headers (blocked names filtered at the API)
       if (providerOverrides?.headers) Object.assign(headers, providerOverrides.headers);
+
+      let bodyStr;
+      let effectiveDirectFetch = directFetch;
+      const fpCfg = providerOverrides?.fingerprint || null;
+      const clientUserAgent =
+        credentials?.rawHeaders?.["user-agent"] ||
+        credentials?.rawHeaders?.["User-Agent"] ||
+        "";
+      if (isCliFingerprintEnabled(this.provider, fpCfg)) {
+        const fingerprinted = applyCliFingerprint(
+          this.provider,
+          headers,
+          transformedBody,
+          fpCfg,
+          { connectionId: credentials?.connectionId, clientUserAgent }
+        );
+        headers = fingerprinted.headers;
+        bodyStr = fingerprinted.bodyString;
+        if (!effectiveDirectFetch && fpCfg?.tlsProfile && fpCfg.tlsProfile !== "off") {
+          effectiveDirectFetch = createTlsDirectFetch({
+            tlsProfile: fpCfg.tlsProfile,
+            platform: fpCfg.platform || "auto",
+            timeoutMs: this.config?.timeoutMs || FETCH_CONNECT_TIMEOUT_MS,
+          });
+        }
+      } else {
+        const cleanedBody = stripInternalBodyFields(transformedBody);
+        bodyStr = signClaudeBodyCch(JSON.stringify(cleanedBody));
+      }
 
       if (!retryAttemptsByUrl[urlIndex]) retryAttemptsByUrl[urlIndex] = 0;
 
@@ -141,7 +175,13 @@ export class BaseExecutor {
       const mergedSignal = signal ? AbortSignal.any([signal, connectCtrl.signal]) : connectCtrl.signal;
 
       try {
-        const bodyStr = JSON.stringify(transformedBody);
+        if (fpCfg?.enabled && retryAttemptsByUrl[urlIndex] === 0) {
+          await applyAccountPacing({
+            accountKey: credentials?.connectionId || this.provider,
+            fingerprintConfig: fpCfg,
+            signal: mergedSignal,
+          });
+        }
         const fetchT0 = Date.now();
         dbg("FETCH", `${this.provider.toUpperCase()} → ${url} | body=${bodyStr.length}B | connectTimeout=${timeoutMs}ms`);
         const effectiveProxyOptions = forceFreshSocketByUrl[urlIndex]
@@ -152,9 +192,9 @@ export class BaseExecutor {
           headers,
           body: bodyStr,
           signal: mergedSignal,
-          // Protocol adapters that need their own transport (opencode's TLS
-          // fingerprint) override the direct path; proxies still take priority.
-          ...(directFetch ? { directFetch } : {}),
+          // Protocol adapters that need their own transport (opencode / CLI TLS
+          // fingerprint) override the direct path; wreq-js adapters with proxyCapable=true tunnel proxies too.
+          ...(effectiveDirectFetch ? { directFetch: effectiveDirectFetch } : {}),
         }, effectiveProxyOptions);
         clearTimeout(connectTimer);
         const ct = response.headers?.get?.("content-type") || "";

@@ -31,7 +31,28 @@ export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict 
     const value = model?.value;
     if (value && !access.allow.some((e) => e.toLowerCase() === value.toLowerCase())) setAllow([...access.allow, value]);
   };
-  const remove = (value) => setAllow(access.allow.filter((e) => e !== value));
+  const remove = (value) => {
+    if (!value) return;
+    setAllow(access.allow.filter((e) => e.toLowerCase() !== value.toLowerCase()));
+  };
+  const addBatch = (models) => {
+    if (!Array.isArray(models) || models.length === 0) return;
+    const existing = new Set(access.allow.map((e) => e.toLowerCase()));
+    const next = [...access.allow];
+    for (const m of models) {
+      const value = m?.value;
+      if (value && !existing.has(value.toLowerCase())) {
+        existing.add(value.toLowerCase());
+        next.push(value);
+      }
+    }
+    setAllow(next);
+  };
+  const removeBatch = (models) => {
+    if (!Array.isArray(models) || models.length === 0) return;
+    const toRemove = new Set(models.map((m) => String(m?.value || "").toLowerCase()).filter(Boolean));
+    setAllow(access.allow.filter((e) => !toRemove.has(e.toLowerCase())));
+  };
 
   return (
     <div className="mt-2" data-testid="key-access">
@@ -44,27 +65,41 @@ export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict 
       {access.restricted && (
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           {access.allow.length === 0 && (
-            <span className="text-xs text-orange-500">No combos or models allowed — this key can call nothing.</span>
+            <span className="text-xs text-orange-500">No providers, combos or models allowed — this key can call nothing.</span>
           )}
-          {access.allow.map((entry) => (
-            <span key={entry} className="flex items-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs text-text-main">
-              {entry}
-              <button
-                onClick={() => remove(entry)}
-                className="rounded text-text-muted hover:text-red-500"
-                title={`Remove ${entry}`}
-                aria-label={`Remove ${entry}`}
+          {access.allow.map((entry) => {
+            const isProviderWildcard = entry.endsWith("/*");
+            return (
+              <span
+                key={entry}
+                className={
+                  isProviderWildcard
+                    ? "flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-mono text-xs text-emerald-700 dark:text-emerald-300"
+                    : "flex items-center gap-1 rounded-xl border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs text-text-main"
+                }
+                title={isProviderWildcard ? `All models from provider "${entry.slice(0, -2)}"` : entry}
               >
-                <span className="material-symbols-outlined leading-none" style={{ fontSize: "12px" }}>close</span>
-              </button>
-            </span>
-          ))}
+                {isProviderWildcard && (
+                  <span className="material-symbols-outlined leading-none" style={{ fontSize: "12px" }}>dns</span>
+                )}
+                {entry}
+                <button
+                  onClick={() => remove(entry)}
+                  className="rounded text-text-muted hover:text-red-500"
+                  title={`Remove ${entry}`}
+                  aria-label={`Remove ${entry}`}
+                >
+                  <span className="material-symbols-outlined leading-none" style={{ fontSize: "12px" }}>close</span>
+                </button>
+              </span>
+            );
+          })}
           <button
             onClick={openPicker}
             className="flex items-center gap-0.5 rounded-xl border border-dashed border-black/10 px-2 py-0.5 text-xs font-medium text-primary hover:border-primary/50 dark:border-white/10"
           >
             <span className="material-symbols-outlined leading-none" style={{ fontSize: "14px" }}>add</span>
-            Add combo or model
+            Configure providers & models
           </button>
         </div>
       )}
@@ -74,11 +109,14 @@ export default function KeyAccessControls({ apiKey, onChange, onRequestRestrict 
           onClose={() => setPickerOpen(false)}
           onSelect={add}
           onDeselect={(model) => remove(access.allow.find((e) => e.toLowerCase() === String(model?.value).toLowerCase()))}
+          onSelectBatch={addBatch}
+          onDeselectBatch={removeBatch}
           activeProviders={activeProviders}
           modelAliases={modelAliases}
-          title={`Allowed for "${apiKey.name}"`}
+          title={`Allowed providers & models for "${apiKey.name}"`}
           addedModelValues={access.allow}
           closeOnSelect={false}
+          allowProviderWildcard={true}
         />
       )}
     </div>

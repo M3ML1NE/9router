@@ -19,6 +19,9 @@ import { resolveGrokCliModels } from "open-sse/services/grokCliModels.js";
 import { resolveCursorModels } from "open-sse/services/cursorModels.js";
 import { resolveZedModels } from "open-sse/shared/zedAuth.js";
 import { resolveCommandCodeModels } from "open-sse/services/commandcodeModels.js";
+import { ANTIGRAVITY_IDE_BASE_URL, ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_IDE_VERSION } from "open-sse/providers/shared.js";
+import { proxyAwareFetch } from "open-sse/utils/proxyFetch.js";
+import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { updateProviderCredentials } from "@/sse/services/tokenRefresh";
 import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { capabilitiesFromServiceKind, getCapabilitiesForModel, aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
@@ -65,10 +68,52 @@ function comboSeatCapabilities(seat) {
   return getCapabilitiesForModel(ALIAS_TO_PROVIDER_ID[alias] || alias, model);
 }
 
+const ANTIGRAVITY_LIVE_MODELS_TTL_MS = 60_000;
+const antigravityLiveModelsCache = new Map();
+
+async function resolveAntigravityLiveModels(conn) {
+  if (!conn?.accessToken) return null;
+  const cacheKey = conn.id || conn.accessToken.slice(0, 16);
+  const cached = antigravityLiveModelsCache.get(cacheKey);
+  if (cached && (Date.now() - cached.ts) < ANTIGRAVITY_LIVE_MODELS_TTL_MS) {
+    return cached.value;
+  }
+  try {
+    const proxyOptions = await resolveConnectionProxyConfig(conn).catch(() => null);
+    const res = await proxyAwareFetch(`${ANTIGRAVITY_IDE_BASE_URL}/v1internal:fetchAvailableModels`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${conn.accessToken}`,
+        "User-Agent": ANTIGRAVITY_IDE_USER_AGENT,
+        "X-Client-Name": "antigravity",
+        "X-Client-Version": ANTIGRAVITY_IDE_VERSION,
+      },
+      body: JSON.stringify({}),
+      signal: AbortSignal.timeout(8000),
+    }, proxyOptions);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const models = Object.entries(data?.models || {})
+      .filter(([id, info]) => !info?.isInternal && !id.includes("-disabled") && !id.startsWith("tab_"))
+      .map(([id, info]) => ({
+        id,
+        name: info?.displayName || id,
+      }));
+    if (models.length === 0) return null;
+    const value = { models };
+    antigravityLiveModelsCache.set(cacheKey, { ts: Date.now(), value });
+    return value;
+  } catch {
+    return null;
+  }
+}
+
 // Per-provider live model resolvers. Each receives a connection record and
 // returns { models: [{ id, name? }, ...] } | null on failure.
 // Adding a provider here makes /v1/models prefer the live catalog for it.
 const LIVE_MODEL_RESOLVERS = {
+  antigravity: async (conn) => resolveAntigravityLiveModels(conn),
   opencode: async (conn) => {
     try {
       const res = await fetch("https://opencode.ai/zen/v1/models", {

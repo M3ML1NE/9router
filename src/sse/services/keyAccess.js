@@ -81,24 +81,34 @@ export async function getKeyAccessContext(request) {
 }
 
 // Resolve the allow list once per request: combo names, resolved model ids,
-// and resolved provider ids (for provider-as-model kinds).
+// wildcard provider entries (`<provider>/*`), and resolved provider ids (for provider-as-model kinds).
 async function getAllowSets(ctx) {
   if (ctx._sets) return ctx._sets;
   const comboNames = new Set((await getCombos()).map((c) => lower(c.name)));
   const combos = new Set();
   const models = new Set();
   const providers = new Set();
+  const allowedProviders = new Set();
   for (const entry of ctx.allow) {
     const key = lower(entry);
     if (comboNames.has(key)) {
       combos.add(key);
       continue;
     }
+    if (entry.endsWith("/*")) {
+      const rawProv = entry.slice(0, -2).trim();
+      if (rawProv) {
+        const resolved = lower(resolveProviderId(rawProv));
+        allowedProviders.add(resolved);
+        providers.add(resolved);
+      }
+      continue;
+    }
     const info = await getModelInfo(entry);
     if (info?.provider && info.model) models.add(canonicalModel(info.provider, info.model));
     if (!entry.includes("/")) providers.add(lower(resolveProviderId(entry)));
   }
-  ctx._sets = { combos, models, providers };
+  ctx._sets = { combos, models, providers, allowedProviders };
   return ctx._sets;
 }
 
@@ -107,6 +117,7 @@ async function isModelStringAllowed(ctx, requested) {
   const info = await getModelInfo(requested);
   // provider null ⇔ an existing combo with no members (routes nowhere).
   if (!info?.provider) return sets.combos.has(lower(requested));
+  if (sets.allowedProviders.has(lower(info.provider))) return true;
   return sets.models.has(canonicalModel(info.provider, info.model));
 }
 
@@ -142,7 +153,9 @@ export async function enforceKeyAccessResolved(ctx, requested, provider, model) 
   const label = requested || (provider ? `${provider}/${model ?? ""}` : "");
   if (!provider || !model) return keyAccessDeniedResponse(ctx, label);
   const sets = await getAllowSets(ctx);
-  return sets.models.has(canonicalModel(provider, model)) ? null : keyAccessDeniedResponse(ctx, label);
+  const resolvedProvider = lower(resolveProviderId(provider));
+  if (sets.allowedProviders.has(resolvedProvider)) return null;
+  return sets.models.has(canonicalModel(resolvedProvider, model)) ? null : keyAccessDeniedResponse(ctx, label);
 }
 
 /**
@@ -190,10 +203,10 @@ export async function filterModelsListForKey(ctx, list) {
     const info = await getModelInfo(entry.id);
     if (!info?.provider) continue;
     if (KEY_ACCESS_PROVIDER_AS_MODEL_KINDS.includes(entry.kind)) {
-      if (sets.providers.has(lower(info.provider))) out.push(entry);
+      if (sets.providers.has(lower(info.provider)) || sets.allowedProviders.has(lower(info.provider))) out.push(entry);
       continue;
     }
-    if (sets.models.has(canonicalModel(info.provider, info.model))) out.push(entry);
+    if (sets.allowedProviders.has(lower(info.provider)) || sets.models.has(canonicalModel(info.provider, info.model))) out.push(entry);
   }
   return out;
 }

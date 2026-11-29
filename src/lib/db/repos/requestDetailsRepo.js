@@ -4,8 +4,14 @@ import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 const DEFAULT_MAX_RECORDS = 200;
 const DEFAULT_BATCH_SIZE = 20;
 const DEFAULT_FLUSH_INTERVAL_MS = 5000;
-const DEFAULT_MAX_JSON_SIZE = 5 * 1024;
+const DEFAULT_MAX_JSON_SIZE = 64 * 1024;
 const CONFIG_CACHE_TTL_MS = 5000;
+
+function maskApiKeyValue(rawKey) {
+  if (!rawKey || typeof rawKey !== "string") return null;
+  if (rawKey.length <= 10) return `${rawKey.slice(0, 3)}...`;
+  return `${rawKey.slice(0, 6)}...${rawKey.slice(-4)}`;
+}
 
 let cachedConfig = null;
 let cachedConfigTs = 0;
@@ -23,7 +29,7 @@ async function getObservabilityConfig() {
         maxRecords: settings.observabilityMaxRecords || parseInt(process.env.OBSERVABILITY_MAX_RECORDS || String(DEFAULT_MAX_RECORDS), 10),
         batchSize: settings.observabilityBatchSize || parseInt(process.env.OBSERVABILITY_BATCH_SIZE || String(DEFAULT_BATCH_SIZE), 10),
         flushIntervalMs: settings.observabilityFlushIntervalMs || parseInt(process.env.OBSERVABILITY_FLUSH_INTERVAL_MS || String(DEFAULT_FLUSH_INTERVAL_MS), 10),
-        maxJsonSize: (settings.observabilityMaxJsonSize || parseInt(process.env.OBSERVABILITY_MAX_JSON_SIZE || "5", 10)) * 1024,
+        maxJsonSize: (settings.observabilityMaxJsonSize || parseInt(process.env.OBSERVABILITY_MAX_JSON_SIZE || "64", 10)) * 1024,
       };
       cachedConfigTs = Date.now();
       return cachedConfig;
@@ -97,16 +103,41 @@ async function flushToDatabase() {
       const config = await getObservabilityConfig();
 
       db.transaction(() => {
+        const keyLookupCache = new Map();
+        const resolveApiKeyMeta = (rawKey) => {
+          if (!rawKey || typeof rawKey !== "string") return null;
+          if (keyLookupCache.has(rawKey)) return keyLookupCache.get(rawKey);
+          let meta = { apiKeyId: null, apiKeyName: null, apiKeyMasked: maskApiKeyValue(rawKey) };
+          try {
+            const row = db.get(`SELECT id, name FROM apiKeys WHERE key = ?`, [rawKey]);
+            if (row) {
+              meta = {
+                apiKeyId: row.id || null,
+                apiKeyName: row.name || null,
+                apiKeyMasked: maskApiKeyValue(rawKey),
+              };
+            }
+          } catch {
+            // apiKeys table may not exist in isolated unit tests
+          }
+          keyLookupCache.set(rawKey, meta);
+          return meta;
+        };
+
         for (const item of items) {
           if (!item.id) item.id = generateDetailId(item.model);
           if (!item.timestamp) item.timestamp = new Date().toISOString();
           if (item.request?.headers) item.request.headers = sanitizeHeaders(item.request.headers);
 
+          const keyMeta = item.apiKey ? resolveApiKeyMeta(item.apiKey) : null;
           const record = {
             id: item.id,
             provider: item.provider || null,
             model: item.model || null,
             connectionId: item.connectionId || null,
+            apiKeyId: item.apiKeyId || keyMeta?.apiKeyId || null,
+            apiKeyName: item.apiKeyName || keyMeta?.apiKeyName || null,
+            apiKeyMasked: item.apiKeyMasked || keyMeta?.apiKeyMasked || null,
             timestamp: item.timestamp,
             status: item.status || null,
             latency: item.latency || {},
@@ -167,6 +198,14 @@ export async function getRequestDetails(filter = {}) {
   if (filter.provider) { conds.push("provider = ?"); params.push(filter.provider); }
   if (filter.model) { conds.push("model = ?"); params.push(filter.model); }
   if (filter.connectionId) { conds.push("connectionId = ?"); params.push(filter.connectionId); }
+  if (filter.apiKeyId) {
+    if (filter.apiKeyId === "__none__") {
+      conds.push("(json_extract(data, '$.apiKeyId') IS NULL AND json_extract(data, '$.apiKeyMasked') IS NULL)");
+    } else {
+      conds.push("json_extract(data, '$.apiKeyId') = ?");
+      params.push(filter.apiKeyId);
+    }
+  }
   if (filter.status) { conds.push("status = ?"); params.push(filter.status); }
   if (filter.startDate) { conds.push("timestamp >= ?"); params.push(new Date(filter.startDate).toISOString()); }
   if (filter.endDate) { conds.push("timestamp <= ?"); params.push(new Date(filter.endDate).toISOString()); }
