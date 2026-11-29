@@ -48,11 +48,8 @@ const PATTERN_THINKING = [
   { pattern: "*gemini-4-hydrogen*", levels: ["low", "medium", "high", "xhigh"] },
   // Gemini 4 (Argon, Carbon) rejects "minimal" with 400 — LOW is the floor; cannot disable thinking.
   { pattern: "*gemini-4*", levels: ["low", "medium", "high"] },
-  // Antigravity Gemini 3.8 / 3.7 / 3.6 Flash & 3.1 Pro tiered buckets (no minimal/none).
+  // Antigravity Gemini 3.8 Flash tiered buckets (no minimal/none).
   { provider: "antigravity", pattern: "*gemini-3.8-flash*", levels: ["low", "medium", "high"] },
-  { provider: "antigravity", pattern: "*gemini-3.7-flash*", levels: ["low", "medium", "high"] },
-  { provider: "antigravity", pattern: "*gemini-3.6-flash*", levels: ["low", "medium", "high"] },
-  { provider: "antigravity", pattern: "*gemini-3.1-pro*", levels: ["low", "high"] },
   // Antigravity Claude 5.5 supports low, medium, high, max (no xhigh, no none).
   { provider: "antigravity", pattern: "*claude*sonnet-5-5*", levels: AG_CLAUDE_5_5_LEVELS },
   { provider: "antigravity", pattern: "*claude*sonnet-5.5*", levels: AG_CLAUDE_5_5_LEVELS },

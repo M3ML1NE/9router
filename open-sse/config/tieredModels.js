@@ -24,7 +24,6 @@ const SINGLE_VARIANT_ALIASES = {
   antigravity: {
     "claude-opus-4-6-thinking": { baseId: "claude-opus-4-6", tier: null, defaultName: "Claude Opus 4.6" },
     "gemini-2.5-flash-thinking": { baseId: "gemini-2.5-flash", tier: null },
-    "gemini-pro-agent": { baseId: "gemini-3.1-pro", tier: "high", defaultName: "Gemini 3.1 Pro" },
     "gpt-oss-120b-medium": { baseId: "gpt-oss-120b", tier: "medium", defaultName: "GPT-OSS 120B" },
   },
 };

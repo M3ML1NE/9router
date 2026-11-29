@@ -109,12 +109,6 @@ export function getAntigravityModelQuota(quotas, model) {
   if (cleanModel === "gemini-3.8-flash" && quotas["gemini-3.8-flash-medium"]) {
     candidates.push(quotas["gemini-3.8-flash-medium"]);
   }
-  if (cleanModel === "gemini-3.7-flash" && quotas["gemini-3.7-flash-medium"]) {
-    candidates.push(quotas["gemini-3.7-flash-medium"]);
-  }
-  if (cleanModel === "gemini-3.6-flash" && quotas["gemini-3.6-flash-medium"]) {
-    candidates.push(quotas["gemini-3.6-flash-medium"]);
-  }
 
   // 3. Shared family summary buckets (5h session & Weekly)
   if (family === "claude_gpt") {
