@@ -30,7 +30,7 @@ describe("CLI Fingerprint & Anti-Ban Suite", () => {
 
     const codex = getCliFingerprintPreset("cx");
     expect(codex?.providerKey).toBe("codex");
-    expect(codex?.profiles?.cli?.defaultUserAgent).toContain("codex-cli/");
+    expect(codex?.profiles?.cli?.defaultUserAgent).toContain("codex_cli_rs/");
 
     const openai = getCliFingerprintPreset("openai");
     expect(openai?.providerKey).toBe("openai");

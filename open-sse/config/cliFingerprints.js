@@ -23,6 +23,8 @@ import {
 } from "../utils/requestCloaking.js";
 import { signClaudeBodyCch } from "../utils/claudeCch.js";
 import { ANTIGRAVITY_IDE_VERSION } from "../providers/shared.js";
+import { getClaudeCliVersion } from "../utils/claudeCliVersion.js";
+import { PROVIDERS } from "./providers.js";
 
 const PROXY_LEAK_HEADERS = new Set([
   "x-forwarded-for",
@@ -64,7 +66,9 @@ export function isNativeCliUserAgent(providerKey, clientUserAgent = "") {
   const ua = String(clientUserAgent || "").toLowerCase();
   if (!ua) return false;
   if (providerKey === "claude") return ua.startsWith("claude-cli/");
-  if (providerKey === "codex" || providerKey === "openai") return ua.startsWith("codex-cli/");
+  if (providerKey === "codex" || providerKey === "openai") {
+    return ua.startsWith("codex_cli_rs/") || ua.startsWith("codex-cli/");
+  }
   if (providerKey === "antigravity") return ua.startsWith("antigravity/");
   if (providerKey === "github") return ua.startsWith("githubcopilotchat/");
   if (providerKey === "gemini-cli") return ua.startsWith("geminicli/");
@@ -178,15 +182,16 @@ export const CLI_FINGERPRINTS = {
       cli: {
         label: "Claude Code CLI",
         description: "Emulates official claude-cli binary: Stainless headers, Anthropic beta order, and CLI JSON field order.",
-        userAgent: () => process.env.CLAUDE_USER_AGENT || "claude-cli/2.1.280 (external, cli)",
+        userAgent: () => process.env.CLAUDE_USER_AGENT || `claude-cli/${getClaudeCliVersion()} (external, sdk-cli)`,
         extraHeaders: (plat) => ({
-          "x-app": "cli",
+          "X-App": "cli",
+          "X-Stainless-Helper-Method": "stream",
           "X-Stainless-Lang": "js",
-          "X-Stainless-OS": plat.stainlessOs,
+          "X-Stainless-Os": plat.stainlessOs,
           "X-Stainless-Arch": plat.stainlessArch,
           "X-Stainless-Runtime": "node",
-          "X-Stainless-Runtime-Version": "v22.14.0",
-          "X-Stainless-Package-Version": "0.55.0",
+          "X-Stainless-Runtime-Version": "v24.14.0",
+          "X-Stainless-Package-Version": "0.80.0",
           "X-Stainless-Retry-Count": "0",
           "X-Stainless-Timeout": "600",
         }),
@@ -197,17 +202,18 @@ export const CLI_FINGERPRINTS = {
           "User-Agent",
           "X-Claude-Code-Session-Id",
           "X-Stainless-Arch",
+          "X-Stainless-Helper-Method",
           "X-Stainless-Lang",
-          "X-Stainless-OS",
+          "X-Stainless-Os",
           "X-Stainless-Package-Version",
           "X-Stainless-Retry-Count",
           "X-Stainless-Runtime",
           "X-Stainless-Runtime-Version",
           "X-Stainless-Timeout",
-          "anthropic-beta",
-          "anthropic-dangerous-direct-browser-access",
-          "anthropic-version",
-          "x-app",
+          "Anthropic-Beta",
+          "Anthropic-Dangerous-Direct-Browser-Access",
+          "Anthropic-Version",
+          "X-App",
           "x-client-request-id",
           "Connection",
           "Host",
@@ -233,15 +239,16 @@ export const CLI_FINGERPRINTS = {
   },
 
   codex: {
-    label: "Codex CLI",
+    label: "Codex CLI (ChatGPT OAuth)",
     defaultProfile: "cli",
     profiles: {
       cli: {
-        label: "OpenAI Codex CLI",
-        description: "Emulates official codex-cli binary wire headers, originator, and Responses API field order.",
-        userAgent: (plat) => process.env.CODEX_USER_AGENT || `codex-cli/0.155.0 (${plat.codexOs})`,
+        label: `OpenAI Codex Rust CLI (v${PROVIDERS.codex?.cliVersion || "0.167.1"})`,
+        description: `Emulates official Rust codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.167.1"} wire headers (originator, version, ChatGPT-Account-ID, session_id) and Responses API field order. Required for GPT 6.x / 5.x models.`,
+        userAgent: () => process.env.CODEX_USER_AGENT || `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.167.1"}`,
         extraHeaders: {
           originator: "codex_cli_rs",
+          version: PROVIDERS.codex?.cliVersion || "0.167.1",
         },
         headerOrder: [
           "Host",
@@ -250,8 +257,10 @@ export const CLI_FINGERPRINTS = {
           "Accept",
           "User-Agent",
           "originator",
+          "version",
+          "x-openai-internal-codex-responses-lite",
           "Openai-Beta",
-          "chatgpt-account-id",
+          "ChatGPT-Account-ID",
           "session_id",
           "Accept-Encoding",
         ],
@@ -268,6 +277,7 @@ export const CLI_FINGERPRINTS = {
           "include",
           "service_tier",
           "client_metadata",
+          "text",
           "parallel_tool_calls",
           "metadata",
         ],
@@ -276,15 +286,16 @@ export const CLI_FINGERPRINTS = {
   },
 
   openai: {
-    label: "OpenAI",
+    label: "OpenAI API",
     defaultProfile: "codex",
     profiles: {
       codex: {
-        label: "Codex CLI",
-        description: "Emulates OpenAI Codex CLI wire fingerprint (codex-cli UA + Responses/Chat field order).",
-        userAgent: (plat) => process.env.CODEX_USER_AGENT || `codex-cli/0.155.0 (${plat.codexOs})`,
+        label: `Codex Rust CLI (v${PROVIDERS.codex?.cliVersion || "0.167.1"})`,
+        description: "Emulates OpenAI Codex CLI wire fingerprint (codex_cli_rs UA + Responses/Chat field order).",
+        userAgent: () => process.env.CODEX_USER_AGENT || `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.167.1"}`,
         extraHeaders: {
           originator: "codex_cli_rs",
+          version: PROVIDERS.codex?.cliVersion || "0.167.1",
         },
         headerOrder: [
           "Host",
@@ -293,6 +304,7 @@ export const CLI_FINGERPRINTS = {
           "Accept",
           "User-Agent",
           "originator",
+          "version",
           "Accept-Encoding",
         ],
         bodyFieldOrder: [
@@ -312,6 +324,7 @@ export const CLI_FINGERPRINTS = {
           "max_completion_tokens",
           "include",
           "service_tier",
+          "text",
           "parallel_tool_calls",
           "metadata",
         ],
@@ -408,9 +421,9 @@ export const CLI_FINGERPRINTS = {
     defaultProfile: "cli",
     profiles: {
       cli: {
-        label: "Gemini CLI",
+        label: `Gemini CLI (v${PROVIDERS["gemini-cli"]?.cliVersion || "0.34.0"})`,
         description: "Emulates official Gemini CLI headers & request field ordering.",
-        userAgent: (plat) => `GeminiCLI/0.1.21 (${plat.goOs}; ${plat.goArch}; terminal)`,
+        userAgent: (plat) => `GeminiCLI/${PROVIDERS["gemini-cli"]?.cliVersion || "0.34.0"} (${plat.goOs}; ${plat.goArch}; terminal)`,
         extraHeaders: {},
         headerOrder: [
           "Host",
