@@ -1,17 +1,12 @@
 import { NextResponse } from "next/server";
 import { getCustomModels, addCustomModel, deleteCustomModel } from "@/models";
 import { CAPACITY_META, isSttTransport } from "@/shared/constants/models";
+import { sanitizeCustomCaps } from "@/shared/utils/modelCapOverrides";
 
 export const dynamic = "force-dynamic";
 
-// Whitelist capability keys to boolean values — ignore anything else
 function sanitizeCaps(caps) {
-  if (!caps || typeof caps !== "object") return null;
-  const clean = {};
-  for (const key of Object.keys(CAPACITY_META)) {
-    if (typeof caps[key] === "boolean") clean[key] = caps[key];
-  }
-  return Object.keys(clean).length ? clean : null;
+  return sanitizeCustomCaps(caps, Object.keys(CAPACITY_META));
 }
 
 // Accepted STT transport markers live in the shared whitelist

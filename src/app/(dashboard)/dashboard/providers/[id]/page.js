@@ -22,6 +22,7 @@ import ConnectionRow from "./ConnectionRow";
 import AddApiKeyModal from "./AddApiKeyModal";
 import EditCompatibleNodeModal from "./EditCompatibleNodeModal";
 import AddCustomModelModal from "./AddCustomModelModal";
+import EditModelLimitsModal from "./EditModelLimitsModal";
 import BulkImportCodexModal from "./BulkImportCodexModal";
 import BulkImportGrokCliModal from "./BulkImportGrokCliModal";
 import CustomConfigCard from "./CustomConfigCard";
@@ -77,6 +78,7 @@ export default function ProviderDetailPage() {
   const [testingModelIds, setTestingModelIds] = useState(() => new Set());
   const [testConnectionId, setTestConnectionId] = useState("");
   const [showAddCustomModel, setShowAddCustomModel] = useState(false);
+  const [editingLimitsModel, setEditingLimitsModel] = useState(null);
   const [selectedConnectionIds, setSelectedConnectionIds] = useState([]);
   const [bulkProxyPoolId, setBulkProxyPoolId] = useState("__none__");
   const [bulkUpdatingProxy, setBulkUpdatingProxy] = useState(false);
@@ -580,22 +582,32 @@ export default function ProviderDetailPage() {
 
   // `transport` pins a realtime STT dispatch marker (shared whitelist
   // STT_TRANSPORT_META); the API only honours it on type "stt" records.
-  const handleAddCustomModel = async (modelId, type = "llm", providerAliasOverride = providerStorageAlias, caps, transport) => {
+  const handleAddCustomModel = async (modelId, type = "llm", providerAliasOverride = providerStorageAlias, caps, transport, modelName) => {
     try {
       const res = await fetch("/api/models/custom", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ providerAlias: providerAliasOverride, id: modelId, type, ...(caps ? { caps } : {}), ...(transport ? { transport } : {}) }),
+        body: JSON.stringify({
+          providerAlias: providerAliasOverride,
+          id: modelId,
+          type,
+          ...(modelName ? { name: modelName } : {}),
+          ...(caps ? { caps } : {}),
+          ...(transport ? { transport } : {}),
+        }),
       });
       if (res.ok) {
         await fetchCustomModels();
         if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("customModelChanged"));
+        return true;
       } else {
         const data = await res.json();
         alert(data.error || "Failed to add custom model");
+        return false;
       }
     } catch (error) {
       console.log("Error adding custom model:", error);
+      return false;
     }
   };
 
@@ -606,9 +618,12 @@ export default function ProviderDetailPage() {
       if (res.ok) {
         await fetchCustomModels();
         if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("customModelChanged"));
+        return true;
       }
+      return false;
     } catch (error) {
       console.log("Error deleting custom model:", error);
+      return false;
     }
   };
 
@@ -1244,45 +1259,58 @@ export default function ProviderDetailPage() {
     return (
       <div className="flex flex-wrap gap-3">
         {/* Custom models first */}
-        {customModelRows.map((model) => (
-          <ModelRow
-            key={`${model.source}-${model.fullModel}`}
-            model={{ id: model.id, name: model.name }}
-            fullModel={`${providerDisplayAlias}/${model.id}`}
-            alias={model.alias}
-            copied={copied}
-            onCopy={copy}
-            onSetAlias={() => {}}
-            onDeleteAlias={() => {
-              if (model.source === "custom") {
-                handleDeleteCustomModel(model.id, "llm", providerStorageAlias);
-              } else {
-                handleDeleteAlias(model.alias);
-              }
-            }}
-            testStatus={modelTestResults[model.id]}
-            onTest={connections.length > 0 || isFreeNoAuth ? () => handleTestModel(model.id) : undefined}
-            isTesting={testingModelIds.has(model.id)}
-            isCustom
-            isFree={false}
-            caps={getCaps(`${providerId}/${model.id}`)}
-            thinkingLevels={getThinkingLevels(providerId, model.id)}
-            thinkingSuffix={resolveThinkingSuffix(model.id)}
-            onSelectThinking={(lvl) => handleThinkingModeChange(thinkingMode === lvl ? "auto" : lvl)}
-          />
-        ))}
+        {customModelRows.map((model) => {
+          const fullDisplayModel = `${providerDisplayAlias}/${model.id}`;
+          const rowCaps = getCaps(`${providerStorageAlias}/${model.id}`) || getCaps(`${providerId}/${model.id}`);
+          return (
+            <ModelRow
+              key={`${model.source}-${model.fullModel}`}
+              model={{ id: model.id, name: model.name }}
+              fullModel={fullDisplayModel}
+              alias={model.alias}
+              copied={copied}
+              onCopy={copy}
+              onSetAlias={() => {}}
+              onDeleteAlias={() => {
+                if (model.source === "custom") {
+                  handleDeleteCustomModel(model.id, "llm", providerStorageAlias);
+                } else {
+                  handleDeleteAlias(model.alias);
+                }
+              }}
+              testStatus={modelTestResults[model.id]}
+              onTest={connections.length > 0 || isFreeNoAuth ? () => handleTestModel(model.id) : undefined}
+              isTesting={testingModelIds.has(model.id)}
+              isCustom
+              isFree={false}
+              caps={rowCaps}
+              onEditLimits={() => setEditingLimitsModel({
+                id: model.id,
+                name: model.name,
+                fullModel: fullDisplayModel,
+                caps: rowCaps,
+                isCustom: model.source === "custom",
+              })}
+              thinkingLevels={getThinkingLevels(providerId, model.id)}
+              thinkingSuffix={resolveThinkingSuffix(model.id)}
+              onSelectThinking={(lvl) => handleThinkingModeChange(thinkingMode === lvl ? "auto" : lvl)}
+            />
+          );
+        })}
 
         {displayModels.map((model) => {
           const fullModel = `${providerStorageAlias}/${model.id}`;
+          const fullDisplayModel = `${providerDisplayAlias}/${model.id}`;
           const oldFormatModel = `${providerId}/${model.id}`;
           const existingAlias = Object.entries(modelAliases).find(
             ([, m]) => m === fullModel || m === oldFormatModel
           )?.[0];
+          const rowCaps = getCaps(`${providerStorageAlias}/${model.id}`) || getCaps(`${providerId}/${model.id}`);
           return (
             <ModelRow
               key={model.id}
               model={model}
-              fullModel={`${providerDisplayAlias}/${model.id}`}
+              fullModel={fullDisplayModel}
               alias={existingAlias}
               copied={copied}
               onCopy={copy}
@@ -1294,7 +1322,14 @@ export default function ProviderDetailPage() {
               isFree={model.isFree}
               isUnavailable={!!model.isUnavailable}
               onDisable={() => handleDisableModel(model.id)}
-              caps={getCaps(`${providerId}/${model.id}`)}
+              caps={rowCaps}
+              onEditLimits={() => setEditingLimitsModel({
+                id: model.id,
+                name: model.name,
+                fullModel: fullDisplayModel,
+                caps: rowCaps,
+                isCustom: false,
+              })}
               thinkingLevels={model.thinking_levels || getThinkingLevels(providerId, model.id)}
               thinkingSuffix={resolveThinkingSuffix(model.id)}
               onSelectThinking={(lvl) => handleThinkingModeChange(thinkingMode === lvl ? "auto" : lvl)}
@@ -2024,16 +2059,51 @@ export default function ProviderDetailPage() {
         />
       )}
       {!isCompatible && (
-        <AddCustomModelModal
-          isOpen={showAddCustomModel}
-          providerAlias={providerStorageAlias}
-          providerDisplayAlias={providerDisplayAlias}
-          onSave={async (modelId, type, caps, transport) => {
-            await handleAddCustomModel(modelId, type, providerStorageAlias, caps, transport);
-            setShowAddCustomModel(false);
-          }}
-          onClose={() => setShowAddCustomModel(false)}
-        />
+        <>
+          <AddCustomModelModal
+            isOpen={showAddCustomModel}
+            providerAlias={providerStorageAlias}
+            providerDisplayAlias={providerDisplayAlias}
+            onSave={async (modelId, type, caps, transport) => {
+              await handleAddCustomModel(modelId, type, providerStorageAlias, caps, transport);
+              setShowAddCustomModel(false);
+            }}
+            onClose={() => setShowAddCustomModel(false)}
+          />
+          <EditModelLimitsModal
+            isOpen={!!editingLimitsModel}
+            modelId={editingLimitsModel?.id || ""}
+            fullModel={editingLimitsModel?.fullModel || ""}
+            currentCaps={editingLimitsModel?.caps || null}
+            isCustom={!!editingLimitsModel?.isCustom}
+            onSave={async (limitsCaps) => {
+              if (!editingLimitsModel?.id) return false;
+              return handleAddCustomModel(
+                editingLimitsModel.id,
+                "llm",
+                providerStorageAlias,
+                limitsCaps,
+                undefined,
+                editingLimitsModel.name
+              );
+            }}
+            onReset={async () => {
+              if (!editingLimitsModel?.id) return false;
+              if (editingLimitsModel.isCustom) {
+                return handleAddCustomModel(
+                  editingLimitsModel.id,
+                  "llm",
+                  providerStorageAlias,
+                  { contextWindow: null, maxOutput: null },
+                  undefined,
+                  editingLimitsModel.name
+                );
+              }
+              return handleDeleteCustomModel(editingLimitsModel.id, "llm", providerStorageAlias);
+            }}
+            onClose={() => setEditingLimitsModel(null)}
+          />
+        </>
       )}
 
       {providerId === "codex" && (

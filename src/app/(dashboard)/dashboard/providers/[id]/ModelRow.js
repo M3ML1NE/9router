@@ -1,8 +1,16 @@
 import PropTypes from "prop-types";
 import { CapacityBadges } from "@/shared/components";
+import { formatTokenLimit } from "@/shared/utils/modelCapOverrides";
 
-export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, isCustom, isFree, isUnavailable, onDeleteAlias, onTest, isTesting, onDisable, caps, thinkingLevels, thinkingSuffix, onSelectThinking }) {
+export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, isCustom, isFree, isUnavailable, onDeleteAlias, onTest, isTesting, onDisable, caps, thinkingLevels, thinkingSuffix, onSelectThinking, onEditLimits }) {
   const displayModel = thinkingSuffix ? `${fullModel}(${thinkingSuffix})` : fullModel;
+  const contextLabel = formatTokenLimit(caps?.contextWindow);
+  const outputLabel = formatTokenLimit(caps?.maxOutput);
+  const limitsTitle = [
+    caps?.contextWindow ? `Context window: ${caps.contextWindow.toLocaleString()}` : null,
+    caps?.maxOutput ? `Max output: ${caps.maxOutput.toLocaleString()}` : null,
+    onEditLimits ? "Click to edit" : null,
+  ].filter(Boolean).join(" · ");
   const visibleLevels = Array.isArray(thinkingLevels)
     ? thinkingLevels.filter((l) => l && l !== "none")
     : [];
@@ -44,6 +52,24 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
           <span className="flex min-w-0 flex-wrap items-center text-[9px] gap-1 pl-1">
             {model.name && <span className="break-all sm:truncate text-[9px] italic text-text-muted/70">{model.name}</span>}
             <CapacityBadges caps={caps} colorOverride="text-text-muted/70" size={12} />
+            {(contextLabel || onEditLimits) && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onEditLimits) onEditLimits();
+                }}
+                disabled={!onEditLimits}
+                title={limitsTitle || "Edit context window & max output"}
+                className={`rounded px-1 py-px font-mono text-[9px] leading-tight transition-colors ${
+                  onEditLimits
+                    ? "bg-black/[0.04] text-text-muted/80 hover:bg-primary/10 hover:text-primary dark:bg-white/[0.05] cursor-pointer"
+                    : "bg-black/[0.04] text-text-muted/70 dark:bg-white/[0.05] cursor-default"
+                }`}
+              >
+                {contextLabel || "limits"}{outputLabel ? `/${outputLabel}` : ""}
+              </button>
+            )}
             {visibleLevels.length > 0 && (
               <span className="inline-flex flex-wrap items-center gap-0.5 ml-0.5">
                 {visibleLevels.map((lvl) => {
@@ -72,6 +98,21 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+          {onEditLimits && (
+            <div className="relative shrink-0 group/btn">
+              <button
+                onClick={onEditLimits}
+                className="rounded p-0.5 text-text-muted transition-opacity hover:bg-sidebar hover:text-primary opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                title="Edit context window & max output"
+                aria-label="Edit context window & max output"
+              >
+                <span className="material-symbols-outlined text-sm">tune</span>
+              </button>
+              <span className="pointer-events-none absolute mt-1 top-5 left-1/2 -translate-x-1/2 text-[10px] text-text-muted whitespace-nowrap opacity-0 group-hover/btn:opacity-100 transition-opacity">
+                Limits
+              </span>
+            </div>
+          )}
           {onTest && (
             <div className="relative shrink-0 group/btn">
               <button
@@ -150,4 +191,5 @@ ModelRow.propTypes = {
   thinkingLevels: PropTypes.arrayOf(PropTypes.string),
   thinkingSuffix: PropTypes.string,
   onSelectThinking: PropTypes.func,
+  onEditLimits: PropTypes.func,
 };

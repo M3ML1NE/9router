@@ -26,6 +26,7 @@ import { resolveConnectionProxyConfig } from "@/lib/network/connectionProxy";
 import { capabilitiesFromServiceKind, getCapabilitiesForModel, aggregateComboCapabilities } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { collapseTieredModels } from "open-sse/config/tieredModels.js";
+import { applyCustomCapsOverride } from "@/shared/utils/modelCapOverrides";
 
 // Qoder shares one live resolver across intl (qoder) and CN (qoder-cn); the
 // credentials carry the provider id so qoderModels picks the right region's
@@ -370,7 +371,7 @@ function comboMatchesKinds(combo, kindFilter) {
 // treated as a literal model and publishes the 200k floor. Expand nested
 // names (cycle-guarded) so the published window is the true min across the
 // whole chain.
-function comboSeatLimits(combo, combosByName, visiting = new Set()) {
+function comboSeatLimits(combo, combosByName, resolveSeatCaps = comboSeatCapabilities, visiting = new Set()) {
   const name = typeof combo?.name === "string" ? combo.name : null;
   if (name) {
     if (visiting.has(name)) return { contextWindow: undefined, maxOutput: undefined };
@@ -386,13 +387,13 @@ function comboSeatLimits(combo, combosByName, visiting = new Set()) {
       if (slash <= 0) {
         const nested = combosByName.get(seat);
         if (nested) {
-          const nestedLimits = comboSeatLimits(nested, combosByName, visiting);
+          const nestedLimits = comboSeatLimits(nested, combosByName, resolveSeatCaps, visiting);
           if (Number.isFinite(nestedLimits.contextWindow)) contextWindow = Math.min(contextWindow, nestedLimits.contextWindow);
           if (Number.isFinite(nestedLimits.maxOutput)) maxOutput = Math.min(maxOutput, nestedLimits.maxOutput);
           continue;
         }
       }
-      const caps = comboSeatCapabilities(seat) || getCapabilitiesForModel(null, seat);
+      const caps = resolveSeatCaps(seat) || getCapabilitiesForModel(null, seat);
       if (Number.isFinite(caps?.contextWindow)) contextWindow = Math.min(contextWindow, caps.contextWindow);
       if (Number.isFinite(caps?.maxOutput)) maxOutput = Math.min(maxOutput, caps.maxOutput);
     }
@@ -478,6 +479,26 @@ export async function buildModelsList(kindFilter, options = {}) {
   // Lookup map so aggregateComboCapabilities can recursively resolve nested combos
   const comboByName = Object.fromEntries(combos.map((c) => [c.name, c.models]));
 
+  const customCapsByKey = new Map();
+  for (const m of customModels) {
+    if (!m?.id || !m.caps || typeof m.caps !== "object") continue;
+    const kind = getModelKind(m) || LLM_KIND;
+    if (kind !== LLM_KIND && kind !== "imageToText") continue;
+    const mappedProvider = ALIAS_TO_PROVIDER_ID[m.providerAlias] || m.providerAlias;
+    customCapsByKey.set(`${m.providerAlias}/${m.id}`, m.caps);
+    customCapsByKey.set(`${mappedProvider}/${m.id}`, m.caps);
+  }
+  const resolveComboSeatCaps = (seat) => {
+    const base = comboSeatCapabilities(seat);
+    if (!base) return null;
+    const slash = seat.indexOf("/");
+    const alias = seat.slice(0, slash);
+    const model = seat.slice(slash + 1).replace(/\([^()]+\)\s*$/, "").trim();
+    const providerId = ALIAS_TO_PROVIDER_ID[alias] || alias;
+    const override = customCapsByKey.get(`${alias}/${model}`) || customCapsByKey.get(`${providerId}/${model}`);
+    return override ? applyCustomCapsOverride(base, override, { limitsOnly: true }) : base;
+  };
+
   // Combos first (filtered by kind). Web combos expose `kind` so AI knows search vs fetch.
   for (const combo of combos) {
     if (!comboMatchesKinds(combo, kindFilter)) continue;
@@ -489,13 +510,13 @@ export async function buildModelsList(kindFilter, options = {}) {
     if (combo.kind === "webSearch" || combo.kind === "webFetch") {
       entry.kind = combo.kind;
     } else {
-      const comboCaps = aggregateComboCapabilities(combo.models, comboByName, comboSeatCapabilities);
+      const comboCaps = aggregateComboCapabilities(combo.models, comboByName, resolveComboSeatCaps);
       if (comboCaps) entry.capabilities = comboCaps;
       // Any seat can serve the request, so the only window a combo can promise is
       // its smallest. Combo entries were the only models on this endpoint that
       // published no limits at all, which leaves a client to guess from the name —
       // and it guesses high (see the snake_case note on the per-provider path).
-      const { contextWindow, maxOutput } = comboSeatLimits(combo, combosByName);
+      const { contextWindow, maxOutput } = comboSeatLimits(combo, combosByName, resolveComboSeatCaps);
       if (Number.isFinite(contextWindow)) entry.context_length = contextWindow;
       if (Number.isFinite(maxOutput)) entry.max_completion_tokens = maxOutput;
     }
@@ -509,14 +530,22 @@ export async function buildModelsList(kindFilter, options = {}) {
       if (!providerMatchesKinds(providerId, kindFilter)) continue;
       const providerModels = collapseTieredModels(providerId, rawProviderModels);
       for (const model of providerModels) {
-        if (!kindFilter.includes(modelKind(model))) continue;
+        const kind = modelKind(model);
+        if (!kindFilter.includes(kind)) continue;
         if (isDisabled(alias, model.id) || isDisabled(providerId, model.id)) continue;
-        models.push({
+        const customCaps = customCapsByKey.get(`${alias}/${model.id}`) || customCapsByKey.get(`${providerId}/${model.id}`);
+        const caps = applyCustomCapsOverride(getCapabilitiesForModel(alias, model.id), customCaps, { limitsOnly: true });
+        const entry = {
           id: `${alias}/${model.id}`,
           object: "model",
           owned_by: alias,
-          capabilities: getCapabilitiesForModel(alias, model.id),
-        });
+          capabilities: caps,
+        };
+        if (kind === LLM_KIND) {
+          if (Number.isFinite(caps?.contextWindow)) entry.context_length = caps.contextWindow;
+          if (Number.isFinite(caps?.maxOutput)) entry.max_completion_tokens = caps.maxOutput;
+        }
+        models.push(entry);
       }
     }
 
@@ -530,11 +559,19 @@ export async function buildModelsList(kindFilter, options = {}) {
       const modelId = String(customModel.id).trim();
       if (!modelId) continue;
 
-      models.push({
+      const providerId = ALIAS_TO_PROVIDER_ID[providerAlias] || providerAlias;
+      const caps = applyCustomCapsOverride(getCapabilitiesForModel(providerId, modelId), customModel.caps);
+      const entry = {
         id: `${providerAlias}/${modelId}`,
         object: "model",
         owned_by: providerAlias,
-      });
+        capabilities: caps,
+      };
+      if (Number.isFinite(caps?.contextWindow)) entry.context_length = caps.contextWindow;
+      if (Number.isFinite(caps?.maxOutput)) entry.max_completion_tokens = caps.maxOutput;
+      const thinkingLevels = getThinkingLevels(providerId, modelId);
+      if (Array.isArray(thinkingLevels) && thinkingLevels.length > 0) entry.thinking_levels = thinkingLevels;
+      models.push(entry);
     }
   } else {
     for (const [providerId, conn] of activeConnectionByProvider.entries()) {
@@ -616,6 +653,7 @@ export async function buildModelsList(kindFilter, options = {}) {
         .filter((modelId) => typeof modelId === "string" && modelId.trim() !== "");
 
       const customModelKindById = new Map();
+      const customModelCapsById = new Map();
       const customModelIds = customModels
         .filter((m) => {
           if (!m?.id) return false;
@@ -628,7 +666,10 @@ export async function buildModelsList(kindFilter, options = {}) {
         })
         .map((m) => {
           const modelId = String(m.id).trim();
-          if (modelId) customModelKindById.set(modelId, getModelKind(m) || LLM_KIND);
+          if (modelId) {
+            customModelKindById.set(modelId, getModelKind(m) || LLM_KIND);
+            if (m.caps && typeof m.caps === "object") customModelCapsById.set(modelId, m.caps);
+          }
           return modelId;
         })
         .filter((modelId) => modelId !== "");
@@ -679,7 +720,12 @@ export async function buildModelsList(kindFilter, options = {}) {
         // dynamically-discovered LLM models still surface vision/reasoning/search/tools.
         const liveCaps = liveCapabilitiesById.get(modelId);
         const serviceCaps = capabilitiesFromServiceKind(customKind || liveKind);
-        const caps = liveCaps || serviceCaps || (kind === LLM_KIND ? getCapabilitiesForModel(providerId, modelId) : null);
+        const customCaps = customModelCapsById.get(modelId);
+        const hasCatalogMetadata = liveCapabilitiesById.has(modelId) || liveModelKindById.has(modelId) || staticModelKindById.has(modelId);
+        const baseCaps = liveCaps || serviceCaps || (kind === LLM_KIND ? getCapabilitiesForModel(providerId, modelId) : null);
+        const caps = customCaps
+          ? applyCustomCapsOverride(baseCaps, customCaps, { limitsOnly: hasCatalogMetadata })
+          : baseCaps;
         if (caps) model.capabilities = caps;
         // Token limits under the snake_case names the OpenAI/OpenRouter
         // convention uses. `capabilities.contextWindow` is camelCase and nested,

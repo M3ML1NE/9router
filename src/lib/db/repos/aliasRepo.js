@@ -1,6 +1,7 @@
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { makeKv } from "../helpers/kvStore.js";
+import { mergeStoredCaps } from "@/shared/utils/modelCapOverrides";
 
 const aliasKv = makeKv("modelAliases");
 const customKv = makeKv("customModels");
@@ -42,22 +43,28 @@ export async function addCustomModel({ providerAlias, id, type = "llm", name, ca
     const row = db.get(`SELECT value FROM kv WHERE scope = 'customModels' AND key = ?`, [k]);
     if (row) {
       const prev = parseJson(row.value) || {};
+      const mergedCaps = caps ? mergeStoredCaps(prev.caps, caps) : prev.caps;
       const next = {
         ...prev,
         ...(name ? { name } : {}),
-        ...(caps ? { caps } : {}),
         ...(transport ? { transport } : {}),
         ...(cleanUpstream ? { upstreamModelId: cleanUpstream } : {}),
       };
+      if (mergedCaps) {
+        next.caps = mergedCaps;
+      } else {
+        delete next.caps;
+      }
       db.run(`UPDATE kv SET value = ? WHERE scope = 'customModels' AND key = ?`, [stringifyJson(next), k]);
       return;
     }
+    const cleanCaps = caps ? mergeStoredCaps(null, caps) : undefined;
     const value = stringifyJson({
       providerAlias,
       id,
       type,
       name: name || id,
-      ...(caps ? { caps } : {}),
+      ...(cleanCaps ? { caps: cleanCaps } : {}),
       ...(transport ? { transport } : {}),
       ...(cleanUpstream ? { upstreamModelId: cleanUpstream } : {}),
     });
