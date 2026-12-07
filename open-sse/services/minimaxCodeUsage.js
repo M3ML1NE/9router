@@ -152,7 +152,13 @@ export async function getMiniMaxPlanWindows(site, access, group) {
   return parsePlanWindows(await res.json().catch(() => null));
 }
 
-/** Parse coding_plan/remains into {name, used%, remaining%, resetAt} windows. */
+/**
+ * Parse coding_plan/remains into {name, used%, remaining%, resetAt} windows.
+ *
+ * Only the weekly window is reported: M Plan has no 5-hour limit (plans are
+ * sold as "no 5-hour limit" with a weekly allowance), so the interval fields
+ * are ignored instead of being shown as a quota row.
+ */
 export function parsePlanWindows(body) {
   const br = obj(body?.base_resp);
   if (br && typeof br.status_code === "number" && br.status_code !== 0) {
@@ -160,36 +166,27 @@ export function parsePlanWindows(body) {
   }
   if (!br && !Array.isArray(body?.model_remains)) throw new Error("no plan in the reply");
   const ms = (n) => (n < 1e12 ? n * 1000 : n);
-  const zero = (v) => num(v) === 0;
   const out = [];
   for (const k of Array.isArray(body.model_remains) ? body.model_remains : []) {
     const name = String(k?.model_name ?? "").trim();
-    if (!name || (num(k.current_interval_status) === 3 && num(k.current_weekly_status) === 3 && zero(k.current_interval_total_count) && zero(k.current_weekly_total_count))) continue;
+    if (!name) continue;
     const general = name.toLowerCase() === "general";
-    for (const x of [
-      { left: num(k.current_interval_remaining_percent), status: num(k.current_interval_status) ?? 0, start: num(k.start_time) ?? 0, end: num(k.end_time) ?? 0, week: false },
-      { left: num(k.current_weekly_remaining_percent), status: num(k.current_weekly_status) ?? 0, start: num(k.weekly_start_time) ?? 0, end: num(k.weekly_end_time) ?? 0, week: true },
-    ]) {
-      if (x.status === 3 || (x.left === undefined && x.status !== 2)) continue;
-      const left = x.status === 2 ? 0 : Math.max(0, Math.min(100, x.left));
-      let span = 0;
-      if (x.start > 0 && x.end > x.start) span = ms(x.end) - ms(x.start);
-      else if (x.week) span = 7 * 86400_000;
-      const label = x.week ? "7 days"
-        : span > 86400_000 && span % 86400_000 === 0 ? `${span / 86400_000} days`
-        : span >= 3600_000 && span % 3600_000 === 0 ? `${span / 3600_000} hours`
-        : span > 0 ? `${Math.floor(span / 60_000)} minutes`
-        : "Allowance";
-      const windowName = general ? label : `${name[0].toUpperCase() + name.slice(1)} · ${label}`;
-      out.push({
-        name: windowName,
-        used: 100 - left,
-        total: 100,
-        remaining: left,
-        remainingPercentage: left,
-        resetAt: x.end > 0 ? new Date(ms(x.end)).toISOString() : null,
-      });
-    }
+    const x = {
+      left: num(k.current_weekly_remaining_percent),
+      status: num(k.current_weekly_status) ?? 0,
+      end: num(k.weekly_end_time) ?? 0,
+    };
+    if (x.status === 3 || (x.left === undefined && x.status !== 2)) continue;
+    const left = x.status === 2 ? 0 : Math.max(0, Math.min(100, x.left));
+    const windowName = general ? "7 days" : `${name[0].toUpperCase() + name.slice(1)} · 7 days`;
+    out.push({
+      name: windowName,
+      used: 100 - left,
+      total: 100,
+      remaining: left,
+      remainingPercentage: left,
+      resetAt: x.end > 0 ? new Date(ms(x.end)).toISOString() : null,
+    });
   }
   return out;
 }

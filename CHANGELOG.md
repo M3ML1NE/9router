@@ -1,3 +1,11 @@
+# v0.5.124 (2026-12-07)
+
+## Features
+- **xAI (Grok)**: show xAI OAuth connections on the quota dashboard — the provider now has a usage handler and a `features.usage` registry block, the dashboard parses its rows, and usage is aggregated per connection from local history (xAI has no per-account quota API) alongside the Grok model list.
+
+## Fixes
+- **MiniMax Code**: stop showing a 5-hour window on M Plan — the plan has no 5-hour limit, and the idle interval fields made the dashboard count a reset that slid with every refresh ("5h 0m" ↔ "5h 1m"). Only the weekly window is reported now, and percent windows render as "% used / % left" instead of "N / 100 requests".
+
 # v0.5.123 (2026-11-22)
 
 ## Features

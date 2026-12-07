@@ -61,7 +61,7 @@ describe("minimax-code membership parsing", () => {
 
 describe("minimax-code plan window parsing", () => {
   const HOUR = 3600_000;
-  it("maps interval + weekly rows to percent windows with resetsAt", () => {
+  it("maps the weekly row to a percent window with a reset and ignores the 5h fields", () => {
     const now = Date.now();
     const rows = parsePlanWindows({
       model_remains: [
@@ -78,28 +78,21 @@ describe("minimax-code plan window parsing", () => {
         },
       ],
     });
-    expect(rows).toHaveLength(2);
-    const names = rows.map((r) => r.name);
-    expect(names).toContain("5 hours");
-    expect(names).toContain("7 days");
-    for (const r of rows) {
-      expect(r.total).toBe(100);
-      expect(r.remaining).toBe(r.remainingPercentage);
-      expect(new Date(r.resetAt).getTime()).toBeGreaterThan(now);
-    }
-    expect(rows.find((r) => r.name.includes("5 hours")).remaining).toBe(50);
-    expect(rows.find((r) => r.name.includes("7 days")).remaining).toBe(80);
+    expect(rows.map((r) => r.name)).toEqual(["7 days"]);
+    expect(rows[0].total).toBe(100);
+    expect(rows[0].remaining).toBe(80);
+    expect(rows[0].remaining).toBe(rows[0].remainingPercentage);
+    expect(new Date(rows[0].resetAt).getTime()).toBeGreaterThan(now);
   });
 
-  it("marks a depleted window (status 2) at 0% and skips claimed ones (status 3)", () => {
+  it("marks a depleted weekly window (status 2) at 0% and skips claimed ones (status 3)", () => {
     const rows = parsePlanWindows({
       model_remains: [
-        { model_name: "general", current_interval_status: 2, current_interval_remaining_percent: 0, current_weekly_status: 3 },
+        { model_name: "general", current_interval_status: 2, current_interval_remaining_percent: 0, current_weekly_status: 2, current_weekly_remaining_percent: 0 },
         { model_name: "minimax-m3.1", current_interval_status: 1, current_interval_remaining_percent: 25, current_weekly_status: 3 },
       ],
     });
-    expect(rows.find((r) => r.name === "Allowance").remaining).toBe(0);
-    expect(rows.find((r) => r.name.startsWith("Minimax-m3.1")).remaining).toBe(25);
+    expect(rows.map((r) => [r.name, r.remaining])).toEqual([["7 days", 0]]);
   });
 });
 
@@ -132,7 +125,10 @@ describe("minimax-code usage handler", () => {
             current_interval_status: 1,
             start_time: now,
             end_time: now + 5 * HOUR,
-            current_weekly_status: 3,
+            current_weekly_remaining_percent: 80,
+            current_weekly_status: 1,
+            weekly_start_time: now,
+            weekly_end_time: now + 7 * 24 * HOUR,
           }],
         }), { status: 200 });
       }
@@ -149,8 +145,8 @@ describe("minimax-code usage handler", () => {
     expect(out.quotas.Credits.isCreditBalance).toBe(true);
     expect(out.quotas.Credits.total).toBe(1234.5);
     const windowRows = Object.values(out.quotas).filter((q) => (q.name || "").includes("hours") || (q.name || "").includes("7 days"));
-    expect(windowRows.length).toBe(1);
-    expect(windowRows[0].remaining).toBe(50);
+    expect(windowRows.map((q) => q.name)).toEqual(["7 days"]);
+    expect(windowRows[0].remaining).toBe(80);
   });
 
   it("reports a refused sign-in as an auth-expired message (route retries once)", async () => {
@@ -196,12 +192,14 @@ describe("dashboard parseQuotaData minimax case", () => {
     const rows = parseQuotaData("minimax-code", {
       quotas: {
         Credits: { used: 0, total: 1234.5, isCreditBalance: true, currency: "credits" },
-        "General · 5 hours": { used: 50, total: 100, remaining: 50, remainingPercentage: 50, resetAt: "2026-10-06T20:00:00Z" },
+        "General · 7 days": { used: 20, total: 100, remaining: 80, remainingPercentage: 80, resetAt: "2026-10-06T20:00:00Z" },
       },
     });
     expect(rows).toHaveLength(2);
     expect(rows[0].isCreditBalance).toBe(true);
     expect(rows[0].currency).toBe("credits");
-    expect(rows[1].remaining).toBe(50);
+    expect(rows[1].remaining).toBe(80);
+    // Percent windows must not read as "20 / 100 requests".
+    expect(rows[1].percentageOnly).toBe(true);
   });
 });

@@ -904,6 +904,10 @@ export function parseQuotaData(provider, data) {
               message: quota.message,
               isCreditBalance: quota.isCreditBalance,
               currency: quota.currency,
+              // The weekly window is a 0–100 percent row: render it as
+              // "% used / % left" instead of "N / 100 requests" (which read as
+              // a request count). The credits balance row keeps its rendering.
+              percentageOnly: quota.percentageOnly ?? (quota.total === 100 && quota.remainingPercentage !== undefined),
             });
           });
         }
