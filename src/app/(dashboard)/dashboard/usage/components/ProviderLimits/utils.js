@@ -734,6 +734,27 @@ export function parseQuotaData(provider, data) {
         }
         break;
 
+      case "xai":
+        // Rows are either xAI's weekly credit pool (percentage-only, absolute
+        // `remaining` never forwarded — the UI treats it as a 0–100 percentage)
+        // or 9router-tracked token/request totals and per-model rows, which have
+        // no cap and render as "N used · Unlimited".
+        if (data.quotas) {
+          Object.entries(data.quotas).forEach(([name, quota]) => {
+            normalizedQuotas.push({
+              name,
+              used: quota.used || 0,
+              total: quota.total || 0,
+              resetAt: quota.resetAt || null,
+              remainingPercentage: quota.remainingPercentage,
+              percentageOnly: quota.percentageOnly,
+              unlimited: quota.unlimited,
+              description: quota.description,
+            });
+          });
+        }
+        break;
+
       case "grok-cli":
         // Grok Build credits (on-demand window + prepaid balance).
         // Do NOT forward absolute `remaining` — getRemainingPercentage treats

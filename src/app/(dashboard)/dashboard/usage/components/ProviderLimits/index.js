@@ -324,6 +324,9 @@ export default function ProviderLimits() {
         quotas: parsedQuotas,
         plan: data.plan || null,
         message: data.message || null,
+        // Source note shown under the table when rows need explaining
+        // (e.g. xAI: live weekly pool vs 9router-tracked totals).
+        note: data.note || null,
         raw: data,
       };
 
@@ -1405,6 +1408,11 @@ export default function ProviderLimits() {
                 {quota?.message && !error && !isLoading && (
                   <p className="mt-2 px-1 text-[10px] leading-relaxed text-text-muted">
                     {quota.message}
+                  </p>
+                )}
+                {quota?.note && !error && !isLoading && (
+                  <p className="mt-2 px-1 text-[10px] leading-relaxed text-text-muted">
+                    {quota.note}
                   </p>
                 )}
                 {hiddenQuotaRows.length > 0 && (

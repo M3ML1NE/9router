@@ -37,6 +37,12 @@ export default {
     { id: "grok-2-image-1212", name: "Grok 2 Image", params: ["n","response_format"], kind: "image" },
     { id: "grok-imagine-video", name: "Grok Imagine Video", params: ["duration","aspect_ratio","resolution"], kind: "video" },
   ],
+  // Quota page: OAuth connections read xAI's weekly credit pool; API-key
+  // connections have no quota API, so the handler shows 9router-tracked totals.
+  features: {
+    usage: true,
+    usageApikey: true,
+  },
   serviceKinds: ["llm","imageToText","webSearch","image","video"],
   imageConfig: { baseUrl: "https://api.x.ai/v1/images/generations", bodyFields: ["model","prompt","n","response_format"] },
   // Async video jobs (POST returns { request_id }, GET polls until done/failed).
