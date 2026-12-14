@@ -247,7 +247,9 @@ const PROVIDER_MODELS_CONFIG = {
           "Content-Type": "application/json",
           "Accept": "application/json",
           "Authorization": `Bearer ${token}`,
-          "originator": "codex_cli_rs"
+          "originator": "codex_cli_rs",
+          "User-Agent": codexProvider.transport.headers["User-Agent"],
+          "version": codexProvider.transport.cliVersion,
         }
       }),
       parseFn: parseCodexModels,

@@ -243,12 +243,12 @@ export const CLI_FINGERPRINTS = {
     defaultProfile: "cli",
     profiles: {
       cli: {
-        label: `OpenAI Codex Rust CLI (v${PROVIDERS.codex?.cliVersion || "0.167.1"})`,
-        description: `Emulates official Rust codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.167.1"} wire headers (originator, version, ChatGPT-Account-ID, session_id) and Responses API field order. Required for GPT 6.x / 5.x models.`,
-        userAgent: () => process.env.CODEX_USER_AGENT || `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.167.1"}`,
+        label: `OpenAI Codex Rust CLI (v${PROVIDERS.codex?.cliVersion || "0.177.1"})`,
+        description: `Emulates official Rust codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.177.1"} wire headers (originator, version, ChatGPT-Account-ID, session_id) and Responses API field order. Required for GPT 6.x / 5.x models.`,
+        userAgent: () => process.env.CODEX_USER_AGENT || `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.177.1"}`,
         extraHeaders: {
           originator: "codex_cli_rs",
-          version: PROVIDERS.codex?.cliVersion || "0.167.1",
+          version: PROVIDERS.codex?.cliVersion || "0.177.1",
         },
         headerOrder: [
           "Host",
@@ -290,12 +290,12 @@ export const CLI_FINGERPRINTS = {
     defaultProfile: "codex",
     profiles: {
       codex: {
-        label: `Codex Rust CLI (v${PROVIDERS.codex?.cliVersion || "0.167.1"})`,
+        label: `Codex Rust CLI (v${PROVIDERS.codex?.cliVersion || "0.177.1"})`,
         description: "Emulates OpenAI Codex CLI wire fingerprint (codex_cli_rs UA + Responses/Chat field order).",
-        userAgent: () => process.env.CODEX_USER_AGENT || `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.167.1"}`,
+        userAgent: () => process.env.CODEX_USER_AGENT || `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.177.1"}`,
         extraHeaders: {
           originator: "codex_cli_rs",
-          version: PROVIDERS.codex?.cliVersion || "0.167.1",
+          version: PROVIDERS.codex?.cliVersion || "0.177.1",
         },
         headerOrder: [
           "Host",

@@ -12,7 +12,7 @@ const CODEX_CONFIG = {
   resetCreditsUrl: U("codex").resetCreditsUrl,
   resetCreditsConsumeUrl: U("codex").resetCreditsConsumeUrl,
   accountsCheckUrl: "https://chatgpt.com/backend-api/accounts/check/v4-2023-04-27",
-  userAgent: `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.167.1"}`,
+  userAgent: `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.177.1"}`,
 };
 
 const ACCOUNT_META_TTL_MS = 30 * 60 * 1000;
