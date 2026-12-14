@@ -19,7 +19,9 @@ import { resolveCommandCodeModels } from "open-sse/services/commandcodeModels.js
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { collapseTieredModels } from "open-sse/config/tieredModels.js";
-import codexProvider from "open-sse/providers/registry/codex.js";
+import { getCodexCliVersion, getCodexUserAgent } from "open-sse/config/codexIdentity.js";
+import { normalizeLiveCodexModels } from "open-sse/services/codexModels.js";
+import { syncCodexCliVersion } from "@/lib/codexIdentitySync.js";
 
 /**
  * Fill in what the provider omitted, in the field names the pickers already read,
@@ -49,7 +51,8 @@ const withModelCapabilities = (provider, models) => {
 const GEMINI_CLI_MODELS_URL = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels";
 
 // Model discovery must identify as the same Codex CLI version as inference.
-const CODEX_MODELS_URL = `https://chatgpt.com/backend-api/codex/models?client_version=${codexProvider.transport.cliVersion}`;
+const getCodexModelsUrl = () =>
+  `https://chatgpt.com/backend-api/codex/models?client_version=${encodeURIComponent(getCodexCliVersion())}`;
 
 const parseOpenAIStyleModels = (data) => {
   if (Array.isArray(data)) return data;
@@ -241,18 +244,22 @@ const PROVIDER_MODELS_CONFIG = {
   codex: {
     customResolver: buildOAuthResolver({
       refreshFn: (conn) => refreshCodexToken(conn.refreshToken),
-      fetchFn: (token) => fetch(CODEX_MODELS_URL, {
-        method: "GET",
-        headers: {
-          "Content-Type": "application/json",
-          "Accept": "application/json",
-          "Authorization": `Bearer ${token}`,
-          "originator": "codex_cli_rs",
-          "User-Agent": codexProvider.transport.headers["User-Agent"],
-          "version": codexProvider.transport.cliVersion,
-        }
-      }),
-      parseFn: parseCodexModels,
+      fetchFn: async (token) => {
+        await syncCodexCliVersion().catch(() => {});
+        const ver = getCodexCliVersion();
+        return fetch(getCodexModelsUrl(), {
+          method: "GET",
+          headers: {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Authorization": `Bearer ${token}`,
+            "originator": "codex_cli_rs",
+            "User-Agent": getCodexUserAgent(),
+            "version": ver,
+          }
+        });
+      },
+      parseFn: (data) => normalizeLiveCodexModels(data),
       errorLabel: "Failed to fetch Codex models"
     })
   },

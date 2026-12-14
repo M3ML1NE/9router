@@ -1,11 +1,12 @@
 import { withCodexReviewModels } from "../models/helpers.js";
+import { getCodexCliVersion, onCodexCliVersionChange } from "../../config/codexIdentity.js";
 
 // Codex CLI version seen by OpenAI's backend — single source for the Version /
-// User-Agent identity headers. Bump when the installed codex CLI is upgraded.
-const CODEX_CLI_VERSION = "0.177.1";
+// User-Agent identity headers. Updated automatically at runtime by codexIdentitySync.
+const CODEX_CLI_VERSION = getCodexCliVersion();
 const GPT_6_LITE_THINKING_LEVELS = ["low", "medium", "high", "xhigh", "max"];
 
-export default {
+const codexProvider = {
   id: "codex",
   priority: 30,
   alias: "cx",
@@ -132,3 +133,11 @@ export default {
     usage: true,
   },
 };
+
+onCodexCliVersionChange((ver) => {
+  codexProvider.transport.cliVersion = ver;
+  codexProvider.transport.headers["User-Agent"] = `codex_cli_rs/${ver}`;
+  codexProvider.transport.headers.version = ver;
+});
+
+export default codexProvider;

@@ -19,6 +19,8 @@ import { resolveGrokCliModels } from "open-sse/services/grokCliModels.js";
 import { resolveCursorModels } from "open-sse/services/cursorModels.js";
 import { resolveZedModels } from "open-sse/shared/zedAuth.js";
 import { resolveCommandCodeModels } from "open-sse/services/commandcodeModels.js";
+import { resolveCodexModels } from "open-sse/services/codexModels.js";
+import { syncCodexCliVersion } from "@/lib/codexIdentitySync.js";
 import { ANTIGRAVITY_IDE_BASE_URL, ANTIGRAVITY_IDE_USER_AGENT, ANTIGRAVITY_IDE_VERSION } from "open-sse/providers/shared.js";
 import { proxyAwareFetch } from "open-sse/utils/proxyFetch.js";
 import { updateProviderCredentials } from "@/sse/services/tokenRefresh";
@@ -250,6 +252,22 @@ const LIVE_MODEL_RESOLVERS = {
     const result = await resolveCommandCodeModels();
     if (!result?.models?.length) return null;
     return { models: result.models.map(({ id, name }) => ({ id, name })) };
+  },
+  codex: async (conn) => {
+    await syncCodexCliVersion().catch(() => {});
+    const proxyOptions = await resolveConnectionProxyConfig(conn).catch(() => null);
+    const result = await resolveCodexModels(conn, {
+      proxyOptions,
+      onCredentialsRefreshed: async (refreshed) => {
+        await updateProviderCredentials(conn.id, {
+          accessToken: refreshed.accessToken,
+          refreshToken: refreshed.refreshToken || conn.refreshToken,
+          expiresIn: refreshed.expiresIn,
+          existingProviderSpecificData: conn.providerSpecificData || {},
+        });
+      },
+    });
+    return result?.models?.length ? { models: result.models } : null;
   },
 };
 
@@ -596,6 +614,7 @@ export async function buildModelsList(kindFilter, options = {}) {
       );
       let liveModelKindById = new Map();
       let liveCapabilitiesById = new Map();
+      let liveThinkingLevelsById = new Map();
 
       let rawModelIds = hasExplicitEnabledModels
         ? Array.from(
@@ -630,6 +649,11 @@ export async function buildModelsList(kindFilter, options = {}) {
               collapsedLive
                 .filter((m) => m?.id && m.capabilities)
                 .map((m) => [m.id, m.capabilities])
+            );
+            liveThinkingLevelsById = new Map(
+              collapsedLive
+                .filter((m) => m?.id && Array.isArray(m.thinking_levels) && m.thinking_levels.length > 0)
+                .map((m) => [m.id, m.thinking_levels])
             );
           }
         } catch (err) {
@@ -750,7 +774,7 @@ export async function buildModelsList(kindFilter, options = {}) {
           // Selectable reasoning levels (the set the dashboard picker shows) so clients
           // can build their effort selector from the gateway instead of keeping a
           // per-model table. Omitted when the model has no reasoning.
-          const thinkingLevels = getThinkingLevels(providerId, modelId);
+          const thinkingLevels = getThinkingLevels(providerId, modelId) || liveThinkingLevelsById.get(modelId);
           if (Array.isArray(thinkingLevels) && thinkingLevels.length > 0) model.thinking_levels = thinkingLevels;
         }
         models.push(model);

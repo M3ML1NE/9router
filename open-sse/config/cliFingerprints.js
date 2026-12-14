@@ -25,6 +25,7 @@ import { signClaudeBodyCch } from "../utils/claudeCch.js";
 import { ANTIGRAVITY_IDE_VERSION } from "../providers/shared.js";
 import { getClaudeCliVersion } from "../utils/claudeCliVersion.js";
 import { PROVIDERS } from "./providers.js";
+import { getCodexCliVersion, getCodexUserAgent, onCodexCliVersionChange } from "./codexIdentity.js";
 
 const PROXY_LEAK_HEADERS = new Set([
   "x-forwarded-for",
@@ -243,12 +244,12 @@ export const CLI_FINGERPRINTS = {
     defaultProfile: "cli",
     profiles: {
       cli: {
-        label: `OpenAI Codex Rust CLI (v${PROVIDERS.codex?.cliVersion || "0.177.1"})`,
-        description: `Emulates official Rust codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.177.1"} wire headers (originator, version, ChatGPT-Account-ID, session_id) and Responses API field order. Required for GPT 6.x / 5.x models.`,
-        userAgent: () => process.env.CODEX_USER_AGENT || `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.177.1"}`,
+        label: `OpenAI Codex Rust CLI (v${getCodexCliVersion()})`,
+        description: `Emulates official Rust codex_cli_rs/${getCodexCliVersion()} wire headers (originator, version, ChatGPT-Account-ID, session_id) and Responses API field order. Required for GPT 6.x / 5.x models.`,
+        userAgent: () => process.env.CODEX_USER_AGENT || getCodexUserAgent(),
         extraHeaders: {
           originator: "codex_cli_rs",
-          version: PROVIDERS.codex?.cliVersion || "0.177.1",
+          version: getCodexCliVersion(),
         },
         headerOrder: [
           "Host",
@@ -290,12 +291,12 @@ export const CLI_FINGERPRINTS = {
     defaultProfile: "codex",
     profiles: {
       codex: {
-        label: `Codex Rust CLI (v${PROVIDERS.codex?.cliVersion || "0.177.1"})`,
+        label: `Codex Rust CLI (v${getCodexCliVersion()})`,
         description: "Emulates OpenAI Codex CLI wire fingerprint (codex_cli_rs UA + Responses/Chat field order).",
-        userAgent: () => process.env.CODEX_USER_AGENT || `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.177.1"}`,
+        userAgent: () => process.env.CODEX_USER_AGENT || getCodexUserAgent(),
         extraHeaders: {
           originator: "codex_cli_rs",
-          version: PROVIDERS.codex?.cliVersion || "0.177.1",
+          version: getCodexCliVersion(),
         },
         headerOrder: [
           "Host",
@@ -659,3 +660,17 @@ export function applyCliFingerprint(provider, headers, body, fingerprintConfig =
     bodyString,
   };
 }
+
+onCodexCliVersionChange((ver) => {
+  const codexProfile = CLI_FINGERPRINTS.codex?.profiles?.cli;
+  if (codexProfile) {
+    codexProfile.label = `OpenAI Codex Rust CLI (v${ver})`;
+    codexProfile.description = `Emulates official Rust codex_cli_rs/${ver} wire headers (originator, version, ChatGPT-Account-ID, session_id) and Responses API field order. Required for GPT 6.x / 5.x models.`;
+    if (codexProfile.extraHeaders) codexProfile.extraHeaders.version = ver;
+  }
+  const openaiCodexProfile = CLI_FINGERPRINTS.openai?.profiles?.codex;
+  if (openaiCodexProfile) {
+    openaiCodexProfile.label = `Codex Rust CLI (v${ver})`;
+    if (openaiCodexProfile.extraHeaders) openaiCodexProfile.extraHeaders.version = ver;
+  }
+});

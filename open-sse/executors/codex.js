@@ -1,6 +1,7 @@
 import { BaseExecutor } from "./base.js";
 import { CODEX_DEFAULT_INSTRUCTIONS } from "../config/codexInstructions.js";
 import { PROVIDERS } from "../config/providers.js";
+import { getCodexCliVersion, getCodexUserAgent } from "../config/codexIdentity.js";
 import {
   refreshProviderCredentials,
   shouldRefreshCredentials,
@@ -27,7 +28,12 @@ const CODEX_SSE_PEEK_BYTES = 256 * 1024;
 const CODEX_MODEL_CAPACITY_MESSAGE = "Selected model is at capacity. Please try a different model.";
 function isCodexResponsesLiteModel(model) {
   const baseId = String(model || "").replace(/\([^()]+\)\s*$/, "");
-  return getProviderModels("cx").some((entry) => entry.id === baseId && entry.responsesLite === true);
+  const entry = getProviderModels("cx").find((m) => m.id === baseId);
+  if (entry) return entry.responsesLite === true;
+  // Dynamically discovered future GPT-6.3+ / GPT-7+ models default to the Responses Lite
+  // transport unless explicitly listed otherwise in the static registry.
+  const bare = baseId.replace(/\[1m\]$/i, "");
+  return /^gpt-(?:6\.[3-9]|6\.\d{2,}|[7-9](?:\.\d+)?)(?:$|-)/i.test(bare);
 }
 
 // Server-generated item id prefixes that Codex /responses cannot resolve when store=false
@@ -225,6 +231,11 @@ export class CodexExecutor extends BaseExecutor {
     headers["session_id"] = this._currentSessionId || credentials?.connectionId || "default";
     // Identify client type to Codex backend (matches official codex CLI)
     if (!headers["originator"]) headers["originator"] = "codex_cli_rs";
+    const liveVersion = getCodexCliVersion();
+    headers["version"] = liveVersion;
+    if (!headers["User-Agent"] || String(headers["User-Agent"]).startsWith("codex_cli_rs/")) {
+      headers["User-Agent"] = getCodexUserAgent();
+    }
     // Account/workspace binding header — required when multiple Codex accounts
     // are configured. OAuth import stores ChatGPT account ID as chatgptAccountId;
     // older/custom rows may use workspaceId/accountId. Prefer explicit workspaceId

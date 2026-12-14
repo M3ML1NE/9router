@@ -4,6 +4,7 @@
 
 import { proxyAwareFetch } from "../../utils/proxyFetch.js";
 import { PROVIDERS } from "../../providers/index.js";
+import { getCodexUserAgent } from "../../config/codexIdentity.js";
 import { U, parseResetTime, toFiniteNumber } from "./shared.js";
 
 // Codex (OpenAI) API config
@@ -12,7 +13,9 @@ const CODEX_CONFIG = {
   resetCreditsUrl: U("codex").resetCreditsUrl,
   resetCreditsConsumeUrl: U("codex").resetCreditsConsumeUrl,
   accountsCheckUrl: "https://chatgpt.com/backend-api/accounts/check/v4-2023-04-27",
-  userAgent: `codex_cli_rs/${PROVIDERS.codex?.cliVersion || "0.177.1"}`,
+  get userAgent() {
+    return getCodexUserAgent();
+  },
 };
 
 const ACCOUNT_META_TTL_MS = 30 * 60 * 1000;

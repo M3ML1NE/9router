@@ -24,6 +24,7 @@
 // touches a provider account.
 import { getApiKeyByKey } from "@/lib/db/repos/apiKeysRepo.js";
 import { getCombos } from "@/lib/db/repos/combosRepo.js";
+import { getConsistentMachineId } from "@/shared/utils/machineId";
 import { getModelInfo, getComboModels } from "./model.js";
 import { resolveProviderId } from "@/shared/constants/providers.js";
 import {
@@ -68,7 +69,23 @@ export function extractClientApiKey(request) {
  * Keys are only authenticated elsewhere (middleware / requireApiKey); this only
  * decides what an identified key may call.
  */
+const CLI_TOKEN_HEADER = "x-9r-cli-token";
+const CLI_TOKEN_SALT = "9r-cli-auth";
+let cachedCliToken = null;
+
+async function isTrustedInternalCliRequest(request) {
+  const token = request?.headers?.get?.(CLI_TOKEN_HEADER);
+  if (!token) return false;
+  if (!cachedCliToken) {
+    cachedCliToken = await getConsistentMachineId(CLI_TOKEN_SALT);
+  }
+  return token === cachedCliToken;
+}
+
 export async function getKeyAccessContext(request) {
+  // Trusted internal dashboard/CLI pings (e.g. /api/models/test) authenticate
+  // with the machine-scoped CLI token and must not be blocked by user API-key ACLs.
+  if (await isTrustedInternalCliRequest(request)) return null;
   const apiKey = extractClientApiKey(request);
   if (!apiKey) return null;
   const record = await getApiKeyByKey(apiKey);
