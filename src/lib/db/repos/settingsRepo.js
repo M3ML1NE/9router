@@ -63,6 +63,8 @@ const DEFAULT_SETTINGS = {
   customPrompt: "",
   // REA allow: replace built-in security-policy paragraphs with REA guidance.
   reaAllowEnabled: false,
+  // Secret masking: redact API keys, tokens, passwords, and private keys before upstream dispatch.
+  secretMaskingEnabled: false,
   pxpipeEnabled: false,
   pxpipeAutoInstall: true,
   pxpipeMinChars: 25000,

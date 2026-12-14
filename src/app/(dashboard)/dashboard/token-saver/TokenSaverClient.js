@@ -48,6 +48,7 @@ export default function TokenSaverClient() {
   const [customPromptEnabled, setCustomPromptEnabled] = useState(false);
   const [customPrompt, setCustomPrompt] = useState("");
   const [reaAllowEnabled, setReaAllowEnabled] = useState(false);
+  const [secretMaskingEnabled, setSecretMaskingEnabled] = useState(false);
   const [pxpipeEnabled, setPxpipeEnabled] = useState(false);
   const [pxpipeMinChars, setPxpipeMinChars] = useState(25000);
   const [pxpipeStatus, setPxpipeStatus] = useState({
@@ -371,6 +372,11 @@ export default function TokenSaverClient() {
     patchSetting({ reaAllowEnabled: value });
   };
 
+  const handleSecretMaskingEnabled = (value) => {
+    setSecretMaskingEnabled(value);
+    patchSetting({ secretMaskingEnabled: value });
+  };
+
   const refreshPxpipeStatus = useCallback(async () => {
     setPxpipeStatus((s) => ({ ...s, loading: true }));
     try {
@@ -450,6 +456,7 @@ export default function TokenSaverClient() {
           setCustomPromptEnabled(!!data.customPromptEnabled);
           setCustomPrompt(data.customPrompt || "");
           setReaAllowEnabled(!!data.reaAllowEnabled);
+          setSecretMaskingEnabled(!!data.secretMaskingEnabled);
           setPxpipeEnabled(!!data.pxpipeEnabled);
           if (typeof data.pxpipeMinChars === "number") setPxpipeMinChars(data.pxpipeMinChars);
           refreshHeadroomStatus();
@@ -814,6 +821,20 @@ export default function TokenSaverClient() {
           <Toggle
             checked={reaAllowEnabled}
             onChange={() => handleReaAllowEnabled(!reaAllowEnabled)}
+          />
+        </div>
+        <div className="flex items-center justify-between pt-4 mt-4 border-t border-border gap-4 flex-wrap">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">Mask secrets &amp; credentials</p>
+            <p className="text-sm text-text-muted">
+              Redacts API keys, Bearer/JWT tokens, private keys, DB URL passwords,
+              and secret/password assignments before sending prompts to upstream
+              providers
+            </p>
+          </div>
+          <Toggle
+            checked={secretMaskingEnabled}
+            onChange={() => handleSecretMaskingEnabled(!secretMaskingEnabled)}
           />
         </div>
         {/* PXPIPE hidden from UI — experimental, not exposed to users yet */}
