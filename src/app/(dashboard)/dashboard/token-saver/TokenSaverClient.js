@@ -827,9 +827,9 @@ export default function TokenSaverClient() {
           <div className="min-w-0 flex-1">
             <p className="font-medium">Mask secrets &amp; credentials</p>
             <p className="text-sm text-text-muted">
-              Redacts API keys, Bearer/JWT tokens, private keys, DB URL passwords,
-              and secret/password assignments before sending prompts to upstream
-              providers
+              Replaces API keys, Bearer/JWT tokens, private keys, DB URL passwords,
+              and secret/password assignments with temporary placeholders before
+              sending upstream, then automatically restores them in model responses
             </p>
           </div>
           <Toggle

@@ -24,7 +24,7 @@ import { dedupeTools } from "../utils/toolDeduper.js";
 import { takeRenamedToolNames } from "../utils/opencodeFingerprint.js";
 import { injectCaveman } from "../rtk/caveman.js";
 import { injectPonytail } from "../rtk/ponytail.js";
-import { maskSecretsInBody } from "../rtk/secretMasker.js";
+import { maskSecretsInBody, unmaskResponse } from "../rtk/secretMasker.js";
 import { injectCustomPrompt } from "../rtk/customPrompt.js";
 import { applyReaAllow } from "../translator/concerns/systemPrompt.js";
 import { compressMessages, formatRtkLog } from "../rtk/index.js";
@@ -323,9 +323,14 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   }
 
   // Secret masking: redact API keys, tokens, passwords, and private keys before dispatch
+  // and keep a per-request in-memory vault to restore them in the response.
+  let secretVault = null;
   if (secretMaskingEnabled) {
     const maskStats = maskSecretsInBody(translatedBody, true);
-    if (maskStats.maskedCount > 0) xf.push(`MASK:${maskStats.maskedCount}`);
+    if (maskStats.maskedCount > 0) {
+      secretVault = maskStats.vault;
+      xf.push(`MASK:${maskStats.maskedCount}`);
+    }
   }
 
   // PXPIPE: image bulky context (Claude-format bodies only), last saver before dispatch
@@ -530,25 +535,33 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   const appendLog = (extra) => appendRequestLog({ model, provider, connectionId, ...extra }).catch(() => { });
   const trackDone = () => trackPendingRequest(model, provider, connectionId, false);
 
+  const finalizeResponse = async (result) => {
+    if (secretVault?.hasSecrets() && result?.response) {
+      return { ...result, response: await unmaskResponse(result.response, secretVault) };
+    }
+    return result;
+  };
+
   // Provider forced streaming but client wants JSON. The Responses wire always
   // streams upstream (openaiToOpenAIResponsesRequest pins stream:true), so a
   // non-stream OpenAI/native client behind a Responses upstream must also take
   // this path — handleForcedSSEToJson returns null when the body is not SSE.
   if (!clientRequestedStreaming && (providerRequiresStreaming || providerResponseFormat === FORMATS.OPENAI_RESPONSES)) {
     const result = await handleForcedSSEToJson({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, customToolNames, toolNameMap, trackDone, appendLog });
-    if (result) { streamController.handleComplete(); return result; }
+    if (result) { streamController.handleComplete(); return finalizeResponse(result); }
   }
 
   // True non-streaming response
   if (!stream) {
     const result = await handleNonStreamingResponse({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, reqLogger, toolNameMap, customToolNames, trackDone, appendLog });
     streamController.handleComplete();
-    return result;
+    return finalizeResponse(result);
   }
 
   // Streaming response
   const { onStreamComplete, streamDetailId } = buildOnStreamComplete({ ...sharedCtx });
-  return handleStreamingResponse({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, userAgent, reqLogger, toolNameMap, customToolNames, streamController, onStreamComplete, streamDetailId, credentials });
+  const streamResult = await handleStreamingResponse({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, userAgent, reqLogger, toolNameMap, customToolNames, streamController, onStreamComplete, streamDetailId, credentials });
+  return finalizeResponse(streamResult);
 }
 
 export function isTokenExpiringSoon(expiresAt, bufferMs = 5 * 60 * 1000) {
