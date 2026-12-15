@@ -1,10 +1,12 @@
 // Pricing rates for AI models — all rates in $/1M tokens
 //
 // Fallback order (first match wins):
-//   1. PROVIDER_PRICING[provider][model]  — provider-specific override
+//   1. PROVIDER_PRICING[provider][model]  — provider-specific override (case-insensitive)
 //   2. FREE_MODEL_NAMESPACES               — upstream bills these at $0
-//   3. MODEL_PRICING[model]               — canonical model price (provider-agnostic)
-//   4. PATTERN_PRICING                    — glob pattern match (e.g. "codex-*")
+//   3. MODEL_PRICING[model]               — canonical model price (case-insensitive)
+//   4. Market-synced pricing              — live OpenRouter / models.dev / LiteLLM rates
+//   5. PATTERN_PRICING                    — glob pattern match (e.g. "codex-*")
+import { getMarketPricing } from "./marketPricingStore.js";
 
 /**
  * Namespaces upstream meters at $0. A free model must never inherit a paid
@@ -421,12 +423,24 @@ export function matchPattern(pattern, model) {
   return regex.test(model);
 }
 
+const MODEL_PRICING_LOWER = new Map(
+  Object.entries(MODEL_PRICING).map(([k, v]) => [k.toLowerCase(), v])
+);
+
+const PROVIDER_PRICING_LOWER = new Map(
+  Object.entries(PROVIDER_PRICING).map(([prov, models]) => [
+    prov.toLowerCase(),
+    new Map(Object.entries(models || {}).map(([k, v]) => [k.toLowerCase(), v])),
+  ])
+);
+
 /**
- * Resolve pricing for a model using the 4-step fallback chain:
- *   1. PROVIDER_PRICING[provider][model]
+ * Resolve pricing for a model using the 5-step fallback chain:
+ *   1. PROVIDER_PRICING[provider][model] (case-insensitive)
  *   2. free namespace (upstream bills $0)
- *   3. MODEL_PRICING[model]
- *   4. PATTERN_PRICING (glob match)
+ *   3. MODEL_PRICING[model] (case-insensitive, with/without vendor prefix)
+ *   4. Synced market pricing (OpenRouter / models.dev / LiteLLM)
+ *   5. PATTERN_PRICING (glob match)
  *
  * @param {string} provider
  * @param {string} model
@@ -435,20 +449,34 @@ export function matchPattern(pattern, model) {
 export function getPricingForModel(provider, model) {
   if (!model) return null;
 
+  const modelLower = String(model).trim().toLowerCase();
+  const baseModel = model.includes("/") ? model.split("/").pop() : model;
+  const baseLower = baseModel.toLowerCase();
+
   // 1. Provider-specific override
-  if (provider && PROVIDER_PRICING[provider]?.[model]) {
-    return PROVIDER_PRICING[provider][model];
+  if (provider) {
+    if (PROVIDER_PRICING[provider]?.[model]) return PROVIDER_PRICING[provider][model];
+    const provMap = PROVIDER_PRICING_LOWER.get(String(provider).toLowerCase());
+    if (provMap) {
+      if (provMap.has(modelLower)) return provMap.get(modelLower);
+      if (provMap.has(baseLower)) return provMap.get(baseLower);
+    }
   }
 
   // 2. Free namespaces bill $0 regardless of the model name behind them.
   if (isFreeModel(model)) return ZERO_PRICING;
 
   // 3. Canonical model pricing (strip vendor prefix if needed: "deepseek/deepseek-chat" → "deepseek-chat")
-  const baseModel = model.includes("/") ? model.split("/").pop() : model;
   if (MODEL_PRICING[baseModel]) return MODEL_PRICING[baseModel];
   if (MODEL_PRICING[model]) return MODEL_PRICING[model];
+  if (MODEL_PRICING_LOWER.has(baseLower)) return MODEL_PRICING_LOWER.get(baseLower);
+  if (MODEL_PRICING_LOWER.has(modelLower)) return MODEL_PRICING_LOWER.get(modelLower);
 
-  // 4. Pattern match
+  // 4. Synced market pricing (OpenRouter / models.dev / LiteLLM)
+  const marketHit = getMarketPricing(provider, model);
+  if (marketHit) return marketHit;
+
+  // 5. Pattern match
   for (const { pattern, pricing } of PATTERN_PRICING) {
     if (matchPattern(pattern, baseModel) || matchPattern(pattern, model)) {
       return pricing;

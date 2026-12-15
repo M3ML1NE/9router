@@ -315,6 +315,91 @@ export async function saveRequestUsage(entry) {
   }
 }
 
+export async function recalculateUsageCosts({ onlyZero = true } = {}) {
+  const db = await getAdapter();
+  const { getPricingForModel } = await import("./pricingRepo.js");
+  const { calculateCostFromTokens } = await import("open-sse/providers/pricing.js");
+
+  const where = onlyZero ? `WHERE cost IS NULL OR cost <= 0` : "";
+  const rows = db.all(
+    `SELECT id, timestamp, provider, model, promptTokens, completionTokens, cost, tokens FROM usageHistory ${where}`
+  );
+
+  const updates = [];
+  const affectedDates = new Set();
+
+  for (const r of rows) {
+    if (!r.model) continue;
+    const tokens = parseJson(r.tokens, {}) || {};
+    if (!tokens.prompt_tokens && !tokens.input_tokens && r.promptTokens) {
+      tokens.prompt_tokens = r.promptTokens;
+    }
+    if (!tokens.completion_tokens && !tokens.output_tokens && r.completionTokens) {
+      tokens.completion_tokens = r.completionTokens;
+    }
+    const pricing = await getPricingForModel(r.provider, r.model);
+    if (!pricing) continue;
+    const nextCost = calculateCostFromTokens(tokens, pricing);
+    if (nextCost > 0 && Math.abs(nextCost - (r.cost || 0)) > 1e-9) {
+      updates.push({ id: r.id, cost: nextCost });
+      if (r.timestamp) affectedDates.add(getLocalDateKey(r.timestamp));
+    }
+  }
+
+  let dailyUpdated = 0;
+  db.transaction(() => {
+    for (const u of updates) {
+      db.run(`UPDATE usageHistory SET cost = ? WHERE id = ?`, [u.cost, u.id]);
+    }
+
+    for (const dateKey of affectedDates) {
+      const dayStart = `${dateKey}T00:00:00`;
+      const dayEnd = `${dateKey}T23:59:59.999Z`;
+      // Scan history entries belonging to this local dateKey
+      const histRows = db.all(
+        `SELECT timestamp, provider, model, connectionId, apiKey, endpoint, promptTokens, completionTokens, cost, status, tokens FROM usageHistory WHERE timestamp >= ? AND timestamp <= ? ORDER BY id ASC`,
+        [
+          new Date(new Date(dayStart).getTime() - 86400000).toISOString(),
+          new Date(new Date(dayEnd).getTime() + 86400000).toISOString(),
+        ]
+      );
+      const matching = histRows.filter((hr) => getLocalDateKey(hr.timestamp) === dateKey);
+      if (matching.length === 0) continue;
+
+      const rebuilt = {
+        requests: 0, promptTokens: 0, completionTokens: 0, cost: 0,
+        byProvider: {}, byModel: {}, byAccount: {}, byApiKey: {}, byEndpoint: {},
+      };
+      for (const hr of matching) {
+        aggregateEntryToDay(rebuilt, {
+          timestamp: hr.timestamp,
+          provider: hr.provider,
+          model: hr.model,
+          connectionId: hr.connectionId,
+          apiKey: hr.apiKey,
+          endpoint: hr.endpoint,
+          cost: hr.cost || 0,
+          tokens: parseJson(hr.tokens, {}) || {
+            prompt_tokens: hr.promptTokens || 0,
+            completion_tokens: hr.completionTokens || 0,
+          },
+        });
+      }
+      db.run(
+        `INSERT INTO usageDaily(dateKey, data) VALUES(?, ?) ON CONFLICT(dateKey) DO UPDATE SET data = excluded.data`,
+        [dateKey, stringifyJson(rebuilt)]
+      );
+      dailyUpdated += 1;
+    }
+  });
+
+  if (updates.length > 0) {
+    scheduleStatsEvent("update", 100);
+  }
+
+  return { updatedHistoryRows: updates.length, updatedDays: dailyUpdated };
+}
+
 export async function getUsageHistory(filter = {}) {
   const db = await getAdapter();
   const conds = [];

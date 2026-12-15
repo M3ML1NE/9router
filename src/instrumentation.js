@@ -13,5 +13,8 @@ export async function register() {
 
     const { startCodexIdentitySync } = await import("@/lib/codexIdentitySync.js");
     startCodexIdentitySync();
+
+    const { startMarketPricingSync } = await import("@/lib/pricing/marketSync.js");
+    startMarketPricingSync();
   }
 }

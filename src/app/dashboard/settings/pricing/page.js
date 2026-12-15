@@ -10,10 +10,50 @@ export default function PricingSettingsPage() {
   const [showModal, setShowModal] = useState(false);
   const [currentPricing, setCurrentPricing] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [marketMeta, setMarketMeta] = useState(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState("");
 
   useEffect(() => {
     loadPricing();
+    loadMarketMeta();
   }, []);
+
+  const loadMarketMeta = async () => {
+    try {
+      const response = await fetch("/api/pricing/sync", { cache: "no-store" });
+      if (response.ok) {
+        setMarketMeta(await response.json());
+      }
+    } catch {}
+  };
+
+  const handleSyncMarketPrices = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    setSyncMessage("");
+    try {
+      const response = await fetch("/api/pricing/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recalculate: true }),
+      });
+      const data = await response.json();
+      if (response.ok && data.success) {
+        setMarketMeta(data.sync);
+        const rows = data.recalculated?.updatedHistoryRows || 0;
+        const models = data.sync?.totalBaseModels || 0;
+        setSyncMessage(`Synced ${models.toLocaleString()} market models${rows > 0 ? ` · recalculated ${rows.toLocaleString()} $0.00 usage records` : ""}`);
+        await loadPricing();
+      } else {
+        setSyncMessage(data.error || "Failed to sync market prices");
+      }
+    } catch (error) {
+      setSyncMessage(error.message || "Failed to sync market prices");
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const loadPricing = async () => {
     setLoading(true);
@@ -60,16 +100,44 @@ export default function PricingSettingsPage() {
             Configure pricing rates for cost tracking and calculations
           </p>
         </div>
-        <button
-          onClick={() => setShowModal(true)}
-          className="px-4 py-2 bg-primary text-white rounded hover:bg-primary/90 transition-colors"
-        >
-          Edit Pricing
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={handleSyncMarketPrices}
+            disabled={syncing}
+            className="px-4 py-2 border border-border rounded hover:bg-surface-2 transition-colors disabled:opacity-50"
+          >
+            {syncing ? "Syncing..." : "Sync Market Prices"}
+          </button>
+          <button
+            onClick={() => setShowModal(true)}
+            className="px-4 py-2 bg-primary text-white rounded hover:bg-primary/90 transition-colors"
+          >
+            Edit Pricing
+          </button>
+        </div>
       </div>
 
+      {syncMessage && (
+        <div className="text-sm px-4 py-2.5 rounded border border-primary/30 bg-primary/5 text-primary">
+          {syncMessage}
+        </div>
+      )}
+
       {/* Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <Card className="p-4">
+          <div className="text-text-muted text-sm uppercase font-semibold">
+            Market Synced Models
+          </div>
+          <div className="text-2xl font-bold mt-1">
+            {marketMeta?.totalBaseModels ? marketMeta.totalBaseModels.toLocaleString() : "—"}
+          </div>
+          <div className="text-xs text-text-muted mt-1">
+            {marketMeta?.updatedAt
+              ? `Updated ${new Date(marketMeta.updatedAt).toLocaleString()}`
+              : "OpenRouter · models.dev · LiteLLM"}
+          </div>
+        </Card>
         <Card className="p-4">
           <div className="text-text-muted text-sm uppercase font-semibold">
             Total Models
