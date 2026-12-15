@@ -25,6 +25,15 @@ async function loadTranslations(locale) {
   
   try {
     const response = await fetch(`/i18n/literals/${locale}.json`);
+    if (!response.ok) {
+      translationMap = {};
+      return;
+    }
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("json")) {
+      translationMap = {};
+      return;
+    }
     translationMap = await response.json();
   } catch (err) {
     console.error("Failed to load translations:", err);

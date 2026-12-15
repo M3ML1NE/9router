@@ -166,7 +166,7 @@ export default function RequestDetailsTab() {
   const [details, setDetails] = useState([]);
   const [pagination, setPagination] = useState({
     page: 1,
-    pageSize: 25,
+    pageSize: 20,
     totalItems: 0,
     totalPages: 0,
   });
@@ -844,14 +844,19 @@ export default function RequestDetailsTab() {
 
                       {/* API Key */}
                       <td className="py-3 px-3 whitespace-nowrap">
-                        {detail.apiKeyName ? (
-                          <div className="max-w-[140px]">
-                            <div className="text-xs font-medium text-text-main truncate" title={detail.apiKeyName}>
-                              {detail.apiKeyName}
+                        {detail.apiKeyName || detail.apiKeyMasked ? (
+                          <div className="max-w-[150px]">
+                            <div
+                              className="text-xs font-medium text-text-main truncate"
+                              title={detail.apiKeyName || "Unknown Key"}
+                            >
+                              {detail.apiKeyName || "Unknown Key"}
                             </div>
-                            <div className="text-[10px] font-mono text-text-muted truncate">
-                              {detail.apiKeyId ? `${detail.apiKeyId.slice(0, 6)}...${detail.apiKeyId.slice(-4)}` : ""}
-                            </div>
+                            {detail.apiKeyMasked && (
+                              <div className="text-[10px] font-mono text-text-muted truncate">
+                                {detail.apiKeyMasked}
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <span className="text-xs text-text-muted">—</span>
@@ -927,12 +932,16 @@ export default function RequestDetailsTab() {
           </div>
         )}
 
-        {pagination.totalPages > 1 && (
-          <div className="p-4 border-t border-black/5 dark:border-white/10">
+        {pagination.totalItems > 0 && (
+          <div className="px-4 border-t border-black/5 dark:border-white/10">
             <Pagination
               currentPage={pagination.page}
-              totalPages={pagination.totalPages}
+              pageSize={pagination.pageSize}
+              totalItems={pagination.totalItems}
               onPageChange={(newPage) => setPagination((prev) => ({ ...prev, page: newPage }))}
+              onPageSizeChange={(newSize) =>
+                setPagination((prev) => ({ ...prev, pageSize: newSize, page: 1 }))
+              }
             />
           </div>
         )}
@@ -943,7 +952,7 @@ export default function RequestDetailsTab() {
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         title="Request Details"
-        width="max-w-4xl"
+        width="xl"
       >
         {selectedDetail && (
           <div className="space-y-5">
