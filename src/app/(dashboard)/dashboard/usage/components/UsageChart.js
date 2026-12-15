@@ -110,11 +110,23 @@ export default function UsageChart({ period = "7d" }) {
               width={50}
             />
             <Tooltip
+              cursor={{ stroke: "var(--color-border)", strokeWidth: 1, strokeDasharray: "3 3" }}
               contentStyle={{
                 backgroundColor: "var(--color-bg)",
                 border: "1px solid var(--color-border)",
                 borderRadius: "8px",
                 fontSize: "12px",
+                color: "var(--color-text-main)",
+                boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.35)",
+              }}
+              labelStyle={{
+                color: "var(--color-text-main)",
+                fontWeight: 600,
+                marginBottom: "4px",
+              }}
+              itemStyle={{
+                color: "var(--color-text-main)",
+                padding: 0,
               }}
               formatter={(value) => [cfg.formatter(value), cfg.label]}
             />

@@ -191,12 +191,21 @@ export async function saveRequestDetail(detail) {
 }
 
 export async function getRequestDetails(filter = {}) {
+  // Flush buffered observability writes so live journal queries see the latest requests immediately.
+  if (writeBuffer.length > 0) {
+    await flushToDatabase();
+  }
   const db = await getAdapter();
   const conds = [];
   const params = [];
 
   if (filter.provider) { conds.push("provider = ?"); params.push(filter.provider); }
   if (filter.model) { conds.push("model = ?"); params.push(filter.model); }
+  if (filter.search) {
+    const q = `%${String(filter.search).trim().toLowerCase()}%`;
+    conds.push("(LOWER(model) LIKE ? OR LOWER(provider) LIKE ?)");
+    params.push(q, q);
+  }
   if (filter.connectionId) { conds.push("connectionId = ?"); params.push(filter.connectionId); }
   if (filter.apiKeyId) {
     if (filter.apiKeyId === "__none__") {

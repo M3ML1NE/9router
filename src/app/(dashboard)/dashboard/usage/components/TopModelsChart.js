@@ -84,11 +84,23 @@ export default function TopModelsChart({ byModel }) {
               width={90}
             />
             <Tooltip
+              cursor={{ fill: "rgba(148, 163, 184, 0.12)" }}
               contentStyle={{
                 backgroundColor: "var(--color-bg)",
                 border: "1px solid var(--color-border)",
                 borderRadius: "8px",
                 fontSize: "12px",
+                color: "var(--color-text-main)",
+                boxShadow: "0 10px 25px -5px rgba(0, 0, 0, 0.35)",
+              }}
+              labelStyle={{
+                color: "var(--color-text-main)",
+                fontWeight: 600,
+                marginBottom: "4px",
+              }}
+              itemStyle={{
+                color: "var(--color-text-main)",
+                padding: 0,
               }}
               formatter={(value) => [fmt(value), label]}
             />

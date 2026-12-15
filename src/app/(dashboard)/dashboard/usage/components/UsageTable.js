@@ -29,40 +29,46 @@ SortIcon.propTypes = {
 };
 
 /**
- * Render 3 token or cost cells based on viewMode
+ * Render combined token + cost cells (Input, Cached, Output, Total)
  */
-function ValueCells({ item, viewMode, isSummary = false }) {
-  if (viewMode === "tokens") {
-    return (
-      <>
-        <td className="px-6 py-3 text-right text-text-muted">
-          {isSummary && item.promptTokens === undefined ? "—" : fmt(item.promptTokens)}
-        </td>
-        <td className="px-6 py-3 text-right text-text-muted">
-          {item.cachedTokens ? fmt(item.cachedTokens) : "—"}
-        </td>
-        <td className="px-6 py-3 text-right text-text-muted">
-          {isSummary && item.completionTokens === undefined ? "—" : fmt(item.completionTokens)}
-        </td>
-        <td className="px-6 py-3 text-right font-medium">
-          {fmt(item.totalTokens)}
-        </td>
-      </>
-    );
-  }
+function ValueCells({ item, isSummary = false }) {
+  const hasInput = !(isSummary && item.promptTokens === undefined);
+  const hasOutput = !(isSummary && item.completionTokens === undefined);
+  const hasCached = Boolean(item.cachedTokens);
+
   return (
     <>
-      <td className="px-6 py-3 text-right text-text-muted">
-        {isSummary && item.inputCost === undefined ? "—" : fmtCost(item.inputCost)}
+      <td className="px-5 py-3 text-right whitespace-nowrap font-mono">
+        <div className="text-xs text-text-main">
+          {hasInput ? fmt(item.promptTokens) : "—"}
+        </div>
+        <div className="text-[11px] text-text-muted">
+          {hasInput ? fmtCost(item.inputCost) : "—"}
+        </div>
       </td>
-      <td className="px-6 py-3 text-right text-text-muted">
-        {item.cachedCost ? fmtCost(item.cachedCost) : "—"}
+      <td className="px-5 py-3 text-right whitespace-nowrap font-mono">
+        <div className="text-xs text-text-main">
+          {hasCached ? fmt(item.cachedTokens) : "—"}
+        </div>
+        <div className="text-[11px] text-text-muted">
+          {item.cachedCost ? fmtCost(item.cachedCost) : hasCached ? "$0.00" : "—"}
+        </div>
       </td>
-      <td className="px-6 py-3 text-right text-text-muted">
-        {isSummary && item.outputCost === undefined ? "—" : fmtCost(item.outputCost)}
+      <td className="px-5 py-3 text-right whitespace-nowrap font-mono">
+        <div className="text-xs text-text-main">
+          {hasOutput ? fmt(item.completionTokens) : "—"}
+        </div>
+        <div className="text-[11px] text-text-muted">
+          {hasOutput ? fmtCost(item.outputCost) : "—"}
+        </div>
       </td>
-      <td className="px-6 py-3 text-right font-medium text-warning">
-        {fmtCost(item.totalCost || item.cost)}
+      <td className="px-5 py-3 text-right whitespace-nowrap font-mono">
+        <div className="text-xs font-semibold text-warning">
+          {fmtCost(item.totalCost ?? item.cost)}
+        </div>
+        <div className="text-[11px] text-text-muted">
+          {fmt(item.totalTokens)} tok
+        </div>
       </td>
     </>
   );
@@ -70,7 +76,6 @@ function ValueCells({ item, viewMode, isSummary = false }) {
 
 ValueCells.propTypes = {
   item: PropTypes.object.isRequired,
-  viewMode: PropTypes.string.isRequired,
   isSummary: PropTypes.bool,
 };
 
@@ -100,7 +105,6 @@ export default function UsageTable({
   sortBy,
   sortOrder,
   onToggleSort,
-  viewMode,
   storageKey,
   renderDetailCells,
   renderSummaryCells,
@@ -135,22 +139,15 @@ export default function UsageTable({
     });
   }, []);
 
-  const valueColumns = useMemo(() => {
-    if (viewMode === "tokens") {
-      return [
-        { field: "promptTokens", label: "Input Tokens" },
-        { field: "cachedTokens", label: "Cached" },
-        { field: "completionTokens", label: "Output Tokens" },
-        { field: "totalTokens", label: "Total Tokens" },
-      ];
-    }
-    return [
-      { field: "promptTokens", label: "Input Cost" },
-      { field: "cachedCost", label: "Cached Cost" },
-      { field: "completionTokens", label: "Output Cost" },
-      { field: "cost", label: "Total Cost" },
-    ];
-  }, [viewMode]);
+  const valueColumns = useMemo(
+    () => [
+      { field: "promptTokens", label: "Input" },
+      { field: "cachedTokens", label: "Cached" },
+      { field: "completionTokens", label: "Output" },
+      { field: "cost", label: "Total" },
+    ],
+    []
+  );
 
   const totalColSpan = columns.length + valueColumns.length;
 
@@ -204,7 +201,7 @@ export default function UsageTable({
                     </div>
                   </td>
                   {renderSummaryCells(group)}
-                  <ValueCells item={group.summary} viewMode={viewMode} isSummary />
+                  <ValueCells item={group.summary} isSummary />
                 </tr>
                 {/* Detail rows */}
                 {expanded.has(group.groupKey) && group.items.map((item) => (
@@ -213,7 +210,7 @@ export default function UsageTable({
                     className="group-detail hover:bg-bg-subtle/20 transition-colors"
                   >
                     {renderDetailCells(item)}
-                    <ValueCells item={item} viewMode={viewMode} />
+                    <ValueCells item={item} />
                   </tr>
                 ))}
               </Fragment>
@@ -244,7 +241,6 @@ UsageTable.propTypes = {
   sortBy: PropTypes.string.isRequired,
   sortOrder: PropTypes.string.isRequired,
   onToggleSort: PropTypes.func.isRequired,
-  viewMode: PropTypes.string.isRequired,
   storageKey: PropTypes.string.isRequired,
   renderDetailCells: PropTypes.func.isRequired,
   renderSummaryCells: PropTypes.func.isRequired,

@@ -84,6 +84,14 @@ const getPageInfo = (pathname) => {
       icon: "layers",
       breadcrumbs: [],
     };
+  if (pathname.includes("/journal"))
+    return {
+      title: "Журнал запросов",
+      description:
+        "Мониторинг запросов, токенов, стоимости и ошибок в реальном времени",
+      icon: "receipt_long",
+      breadcrumbs: [],
+    };
   if (pathname.includes("/usage"))
     return {
       title: "Usage & Analytics",
@@ -321,9 +329,9 @@ export default function Header({ onMenuClick, showMenuButton = true }) {
         )}
         <HeaderSearch />
         <Link
-          href="/dashboard/usage?tab=details"
+          href="/dashboard/journal"
           className="hidden md:flex items-center gap-1.5 px-3 h-8 rounded-xl border border-indigo-500/25 bg-gradient-to-r from-indigo-500/10 to-cyan-500/10 text-primary hover:border-indigo-500/50 transition-all text-xs font-semibold"
-          title="Live Request Inspector"
+          title="Журнал запросов (Live)"
         >
           <span className="material-symbols-outlined text-[16px]">troubleshoot</span>
           <span>Inspector</span>
