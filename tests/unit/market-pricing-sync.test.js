@@ -138,6 +138,8 @@ describe("syncMarketPricing + getPricingForModel integration", () => {
       expect(getPricingForModel("nvidia", "minimaxai/minimax-m3.1-flash")).toMatchObject({ input: 0.07, output: 0.3 });
       expect(getPricingForModel("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")).toMatchObject({ input: 0.4, output: 1.2 });
       expect(getPricingForModel("nvidia", "poolside/laguna-xs-2.1")).toMatchObject({ input: 0.3, output: 1.2 });
+      // :free suffix falls back to paid equivalent market rate
+      expect(getPricingForModel("openrouter", "minimax/minimax-m3.1-flash:free")).toMatchObject({ input: 0.07, output: 0.3 });
 
       // Free namespaces stay $0
       expect(getPricingForModel("cline-free", "cline-free/deepseek-v4.1-flash")).toEqual(ZERO_PRICING);

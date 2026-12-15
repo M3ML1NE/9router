@@ -1,18 +1,30 @@
 // Browser-safe in-memory store for market-synced model pricing
 // (populated on the server by src/lib/pricing/marketSync.js from OpenRouter,
-// models.dev, and LiteLLM). Keeps open-sse/providers/pricing.js free of node:fs.
+// models.dev, and LiteLLM). Stored on globalThis so Next.js instrumentation
+// and API route webpack bundles share the exact same live pricing map.
 
-let marketData = {
-  updatedAt: null,
-  sources: {},
-  byProviderModel: {}, // lowercase "provider/model" -> rate
-  byFull: {},          // lowercase "vendor/model" -> rate
-  byBase: {},          // lowercase "base-model" -> rate
-};
+const GLOBAL_KEY = "__9rMarketPricingData";
+
+function emptyData() {
+  return {
+    updatedAt: null,
+    sources: {},
+    byProviderModel: {}, // lowercase "provider/model" -> rate
+    byFull: {},          // lowercase "vendor/model" -> rate
+    byBase: {},          // lowercase "base-model" -> rate
+  };
+}
+
+function getStore() {
+  if (!globalThis[GLOBAL_KEY]) {
+    globalThis[GLOBAL_KEY] = emptyData();
+  }
+  return globalThis[GLOBAL_KEY];
+}
 
 export function setMarketPricingData(next) {
   if (!next || typeof next !== "object") return;
-  marketData = {
+  globalThis[GLOBAL_KEY] = {
     updatedAt: next.updatedAt || null,
     sources: next.sources || {},
     byProviderModel: next.byProviderModel || {},
@@ -22,6 +34,7 @@ export function setMarketPricingData(next) {
 }
 
 export function getMarketPricingMeta() {
+  const marketData = getStore();
   return {
     updatedAt: marketData.updatedAt,
     sources: marketData.sources,
@@ -44,7 +57,7 @@ function normalizeCandidateKeys(model) {
     if (strippedBracket && strippedBracket !== id) keys.add(strippedBracket);
     const strippedParen = strippedBracket.replace(/\([^()]+\)$/g, "").trim();
     if (strippedParen && strippedParen !== strippedBracket) keys.add(strippedParen);
-    const strippedTag = strippedParen.replace(/:(?:extended|thinking|exacto|nitro|floor|online)$/g, "");
+    const strippedTag = strippedParen.replace(/:(?:free|extended|thinking|exacto|nitro|floor|online)$/g, "");
     if (strippedTag && strippedTag !== strippedParen) keys.add(strippedTag);
     const strippedReview = strippedTag.replace(/-(?:review|thinking|reasoning)$/g, "");
     if (strippedReview && strippedReview !== strippedTag) keys.add(strippedReview);
@@ -64,6 +77,7 @@ function normalizeCandidateKeys(model) {
  */
 export function getMarketPricing(provider, model) {
   if (!model) return null;
+  const marketData = getStore();
   const prov = provider ? String(provider).trim().toLowerCase() : "";
   const candidates = normalizeCandidateKeys(model);
 
@@ -87,11 +101,5 @@ export function getMarketPricing(provider, model) {
 }
 
 export function clearMarketPricingForTest() {
-  marketData = {
-    updatedAt: null,
-    sources: {},
-    byProviderModel: {},
-    byFull: {},
-    byBase: {},
-  };
+  globalThis[GLOBAL_KEY] = emptyData();
 }

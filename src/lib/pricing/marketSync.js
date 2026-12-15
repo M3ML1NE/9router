@@ -308,8 +308,17 @@ export async function syncMarketPricing({
 export function startMarketPricingSync() {
   loadCachedMarketPricing();
   if (timer) return;
-  const initial = setTimeout(() => {
-    syncMarketPricing().catch(() => {});
+  const initial = setTimeout(async () => {
+    try {
+      await syncMarketPricing();
+      const { recalculateUsageCosts } = await import("@/lib/db/repos/usageRepo.js");
+      const recalc = await recalculateUsageCosts({ onlyZero: true });
+      if (recalc.updatedHistoryRows > 0) {
+        console.log(
+          `[PRICING] Auto-recalculated ${recalc.updatedHistoryRows} $0.00 usage rows across ${recalc.updatedDays} day(s)`
+        );
+      }
+    } catch { /* fail open */ }
   }, STARTUP_DELAY_MS);
   if (typeof initial.unref === "function") initial.unref();
 

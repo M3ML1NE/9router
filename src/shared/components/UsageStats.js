@@ -215,6 +215,9 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   const [fetching, setFetching] = useState(false);
   const [tableView, setTableView] = useState("model");
   const [viewMode, setViewMode] = useState("costs");
+  const [syncingPrices, setSyncingPrices] = useState(false);
+  const [syncPricesNote, setSyncPricesNote] = useState("");
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [providers, setProviders] = useState([]);
   const [periodLocal, setPeriodLocal] = useState("today");
   const isInitialLoad = useRef(true);
@@ -278,7 +281,37 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         setLoading(false);
         setFetching(false);
       });
-  }, [period]);
+  }, [period, refreshNonce]);
+
+  const handleSyncMarketPrices = async () => {
+    if (syncingPrices) return;
+    setSyncingPrices(true);
+    setSyncPricesNote("");
+    try {
+      const res = await fetch("/api/pricing/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recalculate: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        const updated = data.recalculated?.updatedHistoryRows || 0;
+        const models = data.sync?.totalBaseModels || 0;
+        setSyncPricesNote(
+          updated > 0
+            ? `Synced ${models.toLocaleString()} models · updated ${updated.toLocaleString()} rows`
+            : `Synced ${models.toLocaleString()} models`
+        );
+        setRefreshNonce((n) => n + 1);
+      } else {
+        setSyncPricesNote(data.error || "Sync failed");
+      }
+    } catch (e) {
+      setSyncPricesNote(e.message || "Sync failed");
+    } finally {
+      setSyncingPrices(false);
+    }
+  };
 
   // SSE connection - real-time updates for activeRequests + recentRequests only
   useEffect(() => {
@@ -508,19 +541,36 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>
-          <div className="grid grid-cols-2 items-center gap-1 rounded-lg border border-border bg-bg-subtle p-1 sm:flex">
+          <div className="flex flex-wrap items-center gap-2">
+            {syncPricesNote && (
+              <span className="text-xs text-primary">{syncPricesNote}</span>
+            )}
             <button
-              onClick={() => setViewMode("costs")}
-              className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${viewMode === "costs" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
+              type="button"
+              onClick={handleSyncMarketPrices}
+              disabled={syncingPrices}
+              title="Fetch latest model prices from OpenRouter, models.dev & LiteLLM and recalculate $0.00 rows"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-bg-subtle px-3 py-1.5 text-sm font-medium text-text-muted transition-colors hover:border-primary/50 hover:text-text disabled:opacity-50"
             >
-              Costs
+              <span className="material-symbols-outlined text-base" style={syncingPrices ? { animation: "spin 1s linear infinite" } : undefined}>
+                {syncingPrices ? "progress_activity" : "sync"}
+              </span>
+              {syncingPrices ? "Syncing..." : "Sync Prices"}
             </button>
-            <button
-              onClick={() => setViewMode("tokens")}
-              className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${viewMode === "tokens" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
-            >
-              Tokens
-            </button>
+            <div className="grid grid-cols-2 items-center gap-1 rounded-lg border border-border bg-bg-subtle p-1 sm:flex">
+              <button
+                onClick={() => setViewMode("costs")}
+                className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${viewMode === "costs" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
+              >
+                Costs
+              </button>
+              <button
+                onClick={() => setViewMode("tokens")}
+                className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${viewMode === "tokens" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
+              >
+                Tokens
+              </button>
+            </div>
           </div>
         </div>
         {loading ? spinner : activeTableConfig && (

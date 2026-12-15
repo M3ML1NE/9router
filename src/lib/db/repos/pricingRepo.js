@@ -52,6 +52,11 @@ export async function getPricingForModel(provider, model) {
   if (!model) return null;
   const userPricing = await getUserPricing();
   if (provider && userPricing[provider]?.[model]) return userPricing[provider][model];
+  const { getMarketPricingMeta } = await import("open-sse/providers/marketPricingStore.js");
+  if (!getMarketPricingMeta().updatedAt) {
+    const { loadCachedMarketPricing } = await import("@/lib/pricing/marketSync.js");
+    loadCachedMarketPricing();
+  }
   const { getPricingForModel: resolveConst } = await import("open-sse/providers/pricing.js");
   return resolveConst(provider, model);
 }
