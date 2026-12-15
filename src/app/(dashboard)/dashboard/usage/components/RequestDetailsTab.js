@@ -36,13 +36,16 @@ async function fetchProviderNames() {
 
 function getProviderName(providerId, cache) {
   if (!providerId) return "—";
+  if (typeof providerId === "object") {
+    return providerId.name || providerId.id || "—";
+  }
   if (cache) {
     const cached = cache[providerId];
     if (typeof cached === "string") return cached;
     if (cached?.name) return cached.name;
   }
   const providerConfig = getProviderByAlias(providerId) || AI_PROVIDERS[providerId];
-  return providerConfig?.name || providerId;
+  return providerConfig?.name || String(providerId);
 }
 
 function formatDuration(ms) {
@@ -693,11 +696,18 @@ export default function RequestDetailsTab() {
               className="w-full h-9 px-2.5 rounded-lg bg-surface border border-border text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-primary/50"
             >
               <option value="">All Providers</option>
-              {providers.map((provider) => (
-                <option key={provider} value={provider}>
-                  {getProviderName(provider, providerNameCache)}
-                </option>
-              ))}
+              {providers.map((provider) => {
+                const id = typeof provider === "object" ? provider.id : provider;
+                const label =
+                  typeof provider === "object"
+                    ? provider.name || getProviderName(provider.id, providerNameCache)
+                    : getProviderName(provider, providerNameCache);
+                return (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
