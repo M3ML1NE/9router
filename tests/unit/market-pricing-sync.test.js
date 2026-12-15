@@ -137,7 +137,8 @@ describe("syncMarketPricing + getPricingForModel integration", () => {
       expect(getPricingForModel("nvidia", "stepfun-ai/step-5-preview")).toMatchObject({ input: 1, output: 2.7 });
       expect(getPricingForModel("nvidia", "minimaxai/minimax-m3.1-flash")).toMatchObject({ input: 0.07, output: 0.3 });
       expect(getPricingForModel("nvidia", "nvidia/nemotron-3-ultra-550b-a55b")).toMatchObject({ input: 0.4, output: 1.2 });
-      expect(getPricingForModel("nvidia", "poolside/laguna-xs-2.1")).toMatchObject({ input: 0.3, output: 1.2 });
+      expect(getPricingForModel("nvidia", "poolside/laguna-xs-2.1")).toMatchObject({ input: 0.1, output: 0.2, cached: 0.05 });
+      expect(getPricingForModel("openrouter", "meta/muse-ember-1.1:free")).toMatchObject({ input: 0.1, output: 0.5, cached: 0.004 });
       // :free suffix falls back to paid equivalent market rate
       expect(getPricingForModel("openrouter", "minimax/minimax-m3.1-flash:free")).toMatchObject({ input: 0.07, output: 0.3 });
 

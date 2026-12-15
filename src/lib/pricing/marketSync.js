@@ -120,6 +120,12 @@ export function parseOpenRouterModels(payload) {
   return { buckets, count };
 }
 
+const FIRST_PARTY_PROVIDERS = new Set([
+  "openai", "anthropic", "google", "deepseek", "xai", "mistral", "meta",
+  "moonshotai", "minimax", "stepfun", "stepfun-ai", "poolside", "nvidia",
+  "alibaba", "zhipuai", "zai", "cohere", "perplexity", "qwen",
+]);
+
 export function parseModelsDevCatalog(payload) {
   const buckets = { byProviderModel: {}, byFull: {}, byBase: {} };
   if (!payload || typeof payload !== "object") return { buckets, count: 0 };
@@ -129,6 +135,7 @@ export function parseModelsDevCatalog(payload) {
     const models = provData?.models;
     if (!models || typeof models !== "object") continue;
     const localProvider = MODELS_DEV_TO_LOCAL_PROVIDER[rawProvider] || rawProvider;
+    const provLower = rawProvider.toLowerCase();
 
     for (const [modelId, m] of Object.entries(models)) {
       const c = m?.cost;
@@ -148,9 +155,12 @@ export function parseModelsDevCatalog(payload) {
 
       const fullId = modelId.includes("/") ? modelId : `${rawProvider}/${modelId}`;
       const baseId = modelId.includes("/") ? modelId.slice(modelId.lastIndexOf("/") + 1) : modelId;
-      registerRate(buckets, { provider: localProvider, fullId, baseId, rate, overwrite: false });
+      const vendorPrefix = modelId.includes("/") ? modelId.slice(0, modelId.indexOf("/")).toLowerCase() : "";
+      // Official first-party provider rates override third-party resellers (e.g. vivgrid, ovhcloud).
+      const isOfficial = FIRST_PARTY_PROVIDERS.has(provLower) || (vendorPrefix && vendorPrefix === provLower);
+      registerRate(buckets, { provider: localProvider, fullId, baseId, rate, overwrite: isOfficial });
       if (rawProvider !== localProvider) {
-        registerRate(buckets, { provider: rawProvider, fullId: null, baseId, rate, overwrite: false });
+        registerRate(buckets, { provider: rawProvider, fullId: null, baseId, rate, overwrite: isOfficial });
       }
     }
   }

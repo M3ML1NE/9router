@@ -36,7 +36,7 @@ export default function PricingSettingsPage() {
       const response = await fetch("/api/pricing/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ recalculate: true }),
+        body: JSON.stringify({ recalculate: true, recalculateAll: true }),
       });
       const data = await response.json();
       if (response.ok && data.success) {

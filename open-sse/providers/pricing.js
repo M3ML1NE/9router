@@ -103,6 +103,9 @@ export const MODEL_PRICING = {
   "gpt-6.3-astra":                { input: 8.00,  output: 40.00, cached: 0.40,  reasoning: 40.00,  cache_creation: 10.00, long_context: { threshold: 272000, input: 16.00, output: 60.00, cached: 0.80, reasoning: 60.00, cache_creation: 20.00 } },
   "gpt-6.2-astra":                { input: 8.00,  output: 40.00, cached: 0.40,  reasoning: 40.00,  cache_creation: 10.00, long_context: { threshold: 272000, input: 16.00, output: 60.00, cached: 0.80, reasoning: 60.00, cache_creation: 20.00 } },
   "gpt-6.2-sol":                  { input: 2.00,  output: 10.00, cached: 0.10,  reasoning: 10.00,  cache_creation: 2.50,  long_context: { threshold: 272000, input: 4.00,  output: 15.00, cached: 0.20, reasoning: 15.00, cache_creation: 5.00 } },
+  // Direct vendor rates where models.dev/OpenRouter only list discounted resellers or $0 free lanes
+  "muse-ember-1.1":               { input: 0.10,  output: 0.50,  cached: 0.004, reasoning: 0.50,   cache_creation: 0.10  },
+  "laguna-xs-2.1":                { input: 0.10,  output: 0.20,  cached: 0.05,  reasoning: 0.20,   cache_creation: 0.10  },
   "o1":                           { input: 15.00, output: 60.00, cached: 7.50,  reasoning: 90.00,  cache_creation: 15.00 },
   "o1-mini":                      { input: 3.00,  output: 12.00, cached: 1.50,  reasoning: 18.00,  cache_creation: 3.00  },
 
@@ -466,10 +469,12 @@ export function getPricingForModel(provider, model) {
   // 2. Free namespaces bill $0 regardless of the model name behind them.
   if (isFreeModel(model)) return ZERO_PRICING;
 
-  // 3. Canonical model pricing (strip vendor prefix if needed: "deepseek/deepseek-chat" → "deepseek-chat")
+  // 3. Canonical model pricing (strip vendor prefix and :free suffix if needed)
+  const baseNoFree = baseLower.replace(/:free$/i, "");
   if (MODEL_PRICING[baseModel]) return MODEL_PRICING[baseModel];
   if (MODEL_PRICING[model]) return MODEL_PRICING[model];
   if (MODEL_PRICING_LOWER.has(baseLower)) return MODEL_PRICING_LOWER.get(baseLower);
+  if (MODEL_PRICING_LOWER.has(baseNoFree)) return MODEL_PRICING_LOWER.get(baseNoFree);
   if (MODEL_PRICING_LOWER.has(modelLower)) return MODEL_PRICING_LOWER.get(modelLower);
 
   // 4. Synced market pricing (OpenRouter / models.dev / LiteLLM)

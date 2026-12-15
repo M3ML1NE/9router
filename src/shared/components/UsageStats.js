@@ -291,7 +291,7 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       const res = await fetch("/api/pricing/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ recalculate: true }),
+        body: JSON.stringify({ recalculate: true, recalculateAll: true }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) {
