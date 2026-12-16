@@ -1,5 +1,10 @@
 import { getProviderConnections, validateApiKey, updateProviderConnection, getSettings, getProxyPools } from "@/lib/localDb";
-import { resolveConnectionProxyConfig, pickProxyPoolId } from "@/lib/network/connectionProxy";
+import {
+  resolveConnectionProxyConfig,
+  pickProxyPoolId,
+  markProxyPoolCooldown,
+  clearProxyPoolCooldown,
+} from "@/lib/network/connectionProxy";
 import { formatRetryAfter, checkFallbackError, isModelLockActive, buildModelLockUpdate, getEarliestModelLockUntil } from "open-sse/services/accountFallback.js";
 import { MAX_RATE_LIMIT_COOLDOWN_MS } from "open-sse/config/errorConfig.js";
 import { resolveProviderId, FREE_PROVIDERS } from "@/shared/constants/providers.js";
@@ -50,15 +55,34 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       const override = (settings.providerStrategies || {})[providerId] || {};
       const strategy = override.rotateStrategy || "none";
       let pickedId = override.proxyPoolId || null;
+      let virtualConnId = "noauth";
+
       if (strategy !== "none") {
+        const MAX_PROXY_FALLBACK_ATTEMPTS = 6;
+        const excludedPoolIds = new Set();
+        for (const id of excludeSet) {
+          if (typeof id === "string" && id.startsWith("noauth:pool:")) {
+            excludedPoolIds.add(id.slice("noauth:pool:".length));
+          }
+        }
+        if (excludedPoolIds.size >= MAX_PROXY_FALLBACK_ATTEMPTS) {
+          return null;
+        }
         const allPools = await getProxyPools({ isActive: true });
         const poolIds = allPools.filter(p => p.proxyUrl).map(p => p.id);
-        pickedId = pickProxyPoolId(poolIds, strategy, providerId);
+        pickedId = pickProxyPoolId(poolIds, strategy, providerId, excludedPoolIds);
+        if (!pickedId) return null;
+        virtualConnId = `noauth:pool:${pickedId}`;
+      } else if (excludeSet.has("noauth")) {
+        return null;
       }
+
       const resolvedProxy = await resolveConnectionProxyConfig({ proxyPoolId: pickedId || "" });
       return {
-        id: "noauth",
-        connectionName: "Public",
+        id: virtualConnId,
+        connectionId: virtualConnId,
+        provider: providerId,
+        connectionName: resolvedProxy.proxyPool?.name || "Public",
         isActive: true,
         accessToken: "public",
         providerSpecificData: {
@@ -277,6 +301,17 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
  */
 export async function markAccountUnavailable(connectionId, status, errorText, provider = null, model = null, resetsAtMs = null) {
   if (!connectionId || connectionId === "noauth") return { shouldFallback: false, cooldownMs: 0 };
+
+  // Rotated no-auth proxy pool failed (429/403/5xx/network): put that proxy on cooldown & fail over to next pool.
+  if (typeof connectionId === "string" && connectionId.startsWith("noauth:pool:")) {
+    const poolId = connectionId.slice("noauth:pool:".length);
+    const shouldRotate = status === 429 || status === 403 || status >= 500 || !status;
+    if (!shouldRotate) return { shouldFallback: false, cooldownMs: 0 };
+    const providerId = resolveProviderId(provider);
+    const cooldownMs = markProxyPoolCooldown(providerId, poolId, status);
+    log.warn("AUTH", `Proxy pool ${poolId.slice(0, 8)} on cooldown for ${Math.round(cooldownMs / 1000)}s [${status}] → rotating`);
+    return { shouldFallback: true, cooldownMs };
+  }
   const connections = await getProviderConnections({ provider });
   const conn = connections.find(c => c.id === connectionId);
   const backoffLevel = conn?.backoffLevel || 0;
@@ -336,6 +371,12 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
  */
 export async function clearAccountError(connectionId, currentConnection, model = null) {
   if (!connectionId || connectionId === "noauth") return;
+  if (typeof connectionId === "string" && connectionId.startsWith("noauth:pool:")) {
+    const poolId = connectionId.slice("noauth:pool:".length);
+    const providerId = resolveProviderId(currentConnection?.provider || "");
+    if (providerId) clearProxyPoolCooldown(providerId, poolId);
+    return;
+  }
   const conn = currentConnection._connection || currentConnection;
   const now = Date.now();
   const allLockKeys = Object.keys(conn).filter(k => k.startsWith("modelLock_"));

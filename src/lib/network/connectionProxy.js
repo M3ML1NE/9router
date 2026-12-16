@@ -6,31 +6,93 @@ function normalizeString(value) {
   return String(value).trim();
 }
 
-// ─── Proxy pool rotation state (in-memory) ─────────────────────────
-const rotateState = new Map(); // providerId → { index }
+// ─── Proxy pool rotation & cooldown state (in-memory, shared via globalThis) ─
+const ROTATE_GLOBAL_KEY = "__9routerProxyRotateState";
+const COOLDOWN_GLOBAL_KEY = "__9routerProxyCooldowns";
+const RATE_LIMIT_COOLDOWN_MS = 5 * 60 * 1000; // 5m cooldown on 429 / 403
+const NETWORK_ERR_COOLDOWN_MS = 2 * 60 * 1000; // 2m cooldown on 5xx / timeout
+
+function getRotateState() {
+  if (!globalThis[ROTATE_GLOBAL_KEY]) {
+    globalThis[ROTATE_GLOBAL_KEY] = new Map();
+  }
+  return globalThis[ROTATE_GLOBAL_KEY];
+}
+
+function getCooldownMap() {
+  if (!globalThis[COOLDOWN_GLOBAL_KEY]) {
+    globalThis[COOLDOWN_GLOBAL_KEY] = new Map();
+  }
+  return globalThis[COOLDOWN_GLOBAL_KEY];
+}
+
+function cooldownKey(providerId, poolId) {
+  return `${providerId || "global"}::${poolId}`;
+}
+
+export function markProxyPoolCooldown(providerId, poolId, status = 429) {
+  if (!poolId) return 0;
+  const durationMs =
+    status === 429 || status === 403 ? RATE_LIMIT_COOLDOWN_MS : NETWORK_ERR_COOLDOWN_MS;
+  getCooldownMap().set(cooldownKey(providerId, poolId), Date.now() + durationMs);
+  return durationMs;
+}
+
+export function clearProxyPoolCooldown(providerId, poolId) {
+  if (!poolId) return;
+  getCooldownMap().delete(cooldownKey(providerId, poolId));
+}
+
+export function getProxyPoolCooldownUntil(providerId, poolId) {
+  if (!poolId) return 0;
+  const key = cooldownKey(providerId, poolId);
+  const until = getCooldownMap().get(key) || 0;
+  if (until && until <= Date.now()) {
+    getCooldownMap().delete(key);
+    return 0;
+  }
+  return until;
+}
 
 /**
- * Pick one proxy pool ID from a list based on strategy.
- * round-robin: cycle sequentially (in-memory, resets on restart)
- * random:      uniform random pick
- * none/single: return first entry
+ * Pick one proxy pool ID from a list based on strategy, skipping pools
+ * already tried in the current request (`excludePoolIds`) and temporarily
+ * sidelining pools on 429/5xx cooldown.
  */
-export function pickProxyPoolId(poolIds, strategy, providerId) {
+export function pickProxyPoolId(poolIds, strategy, providerId, excludePoolIds = null) {
   if (!poolIds || poolIds.length === 0) return null;
-  if (poolIds.length === 1) return poolIds[0];
+
+  const excluded = excludePoolIds instanceof Set ? excludePoolIds : new Set(excludePoolIds || []);
+  const remaining = poolIds.filter((id) => !excluded.has(id));
+  if (remaining.length === 0) return null;
+
+  // Prefer pools not currently on cooldown
+  const healthy = remaining.filter((id) => getProxyPoolCooldownUntil(providerId, id) === 0);
+  let candidates = healthy;
+
+  // If every remaining pool is on cooldown, pick the one whose cooldown expires soonest
+  if (candidates.length === 0) {
+    candidates = [...remaining].sort(
+      (a, b) => getProxyPoolCooldownUntil(providerId, a) - getProxyPoolCooldownUntil(providerId, b)
+    );
+    return candidates[0];
+  }
+
+  if (candidates.length === 1) return candidates[0];
 
   if (strategy === "round-robin") {
+    const rotateState = getRotateState();
     const state = rotateState.get(providerId) || { index: -1 };
-    state.index = (state.index + 1) % poolIds.length;
+    state.index = (state.index + 1) % candidates.length;
     rotateState.set(providerId, state);
-    return poolIds[state.index];
+    return candidates[state.index];
   }
 
   if (strategy === "random") {
-    return poolIds[Math.floor(Math.random() * poolIds.length)];
+    return candidates[Math.floor(Math.random() * candidates.length)];
   }
 
-  return poolIds[0]; // "none" or unknown
+  return candidates[0]; // "none" or unknown
 }
 
 /**
