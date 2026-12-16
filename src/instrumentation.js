@@ -16,5 +16,11 @@ export async function register() {
 
     const { startMarketPricingSync } = await import("@/lib/pricing/marketSync.js");
     startMarketPricingSync();
+
+    const { startOpencodeVersionSync } = await import("open-sse/utils/opencodeCliVersion.js");
+    startOpencodeVersionSync();
+
+    const { restoreVlessBridgeOnBoot } = await import("@/lib/proxy/xrayBridge.js");
+    restoreVlessBridgeOnBoot();
   }
 }
